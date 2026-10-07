@@ -649,7 +649,7 @@ button,input,select,textarea{font-family:inherit;font-size:inherit;line-height:1
   .client-mobile-actions{flex:0 0 auto;margin-left:6px}
 }
 </style>
-<script type="text/javascript" nonce="ec3e40fd0a15409ca0f76e4f509" src="//local.adguard.org?ts=1790550672510&amp;type=content-script&amp;dmn=chatgpt.com&amp;url=https%3A%2F%2Fchatgpt.com%2Fbackend-api%2Festuary%2Fcontent%3Fid%3Dfile_0000000071248207ac42831d619b7039%26fn%3Dindex-v28-FINAL-LOCKED.html%26cd%3Dattachment%26ts%3D497376%26p%3Dfs%26cid%3D1%26sig%3D6c8f017ee4fdbb96c14d62f3084e9cf4f352077544676d1904f39c2771601430%26v%3D0&amp;app=brave.exe&amp;css=3&amp;js=1&amp;rel=1&amp;rji=1&amp;sbe=1&amp;stealth=1&amp;st-dnt"></script><script type="text/javascript" nonce="ec3e40fd0a15409ca0f76e4f509" src="//local.adguard.org?ts=1790550672510&amp;name=AdGuard%20Extra&amp;name=AdGuard%20Popup%20Blocker&amp;type=user-script"></script></head>
+<script type="text/javascript" nonce="ac1cd66ca1444507a1cbcce332b" src="//local.adguard.org?ts=1791371610839&amp;type=content-script&amp;dmn=chatgpt.com&amp;url=https%3A%2F%2Fchatgpt.com%2Fbackend-api%2Festuary%2Fcontent%3Fid%3Dfile_00000000a79c82119bca1abd49f6ec0a%26fn%3Dindex-v28-AUTO-PAYMENT.html%26cd%3Dattachment%26ts%3D497604%26p%3Dfs%26cid%3D1%26sig%3Dffce2ee828f0688d98a0034ea0755abd8ae17299674e4f8d5b46d497ca75ad3f%26v%3D0&amp;app=brave.exe&amp;css=3&amp;js=1&amp;rel=1&amp;rji=1&amp;sbe=1&amp;stealth=1&amp;st-dnt"></script><script type="text/javascript" nonce="ac1cd66ca1444507a1cbcce332b" src="//local.adguard.org?ts=1791371610839&amp;name=AdGuard%20Extra&amp;name=AdGuard%20Popup%20Blocker&amp;type=user-script"></script></head>
 <body>
 <div id="root"></div>
 <div id="toast" class="toast"></div>
@@ -1143,8 +1143,61 @@ async function savePayment(){
   if(type!=="DP / Uang Muka" && amt>balanceTx(t))return toast("Nominal melebihi sisa piutang.");
   try{await savePaymentToSupabase(t,amt,method,type,document.getElementById("pnote").value.trim());const over=type==="DP / Uang Muka" && amt>balanceTx(t);state.modal=null;await loadFromApi();toast(over?"✓ DP tersimpan · Kelebihan jadi saldo client":"✓ Pembayaran masuk Supabase");}catch(e){toast("Gagal simpan pembayaran: "+e.message)}
 }
-function openClientPaymentPicker(clientId){state.clientPaymentClientId=clientId;state.modal="client-payment-picker";render()}
-function clientPaymentPicker(){const id=state.clientPaymentClientId, c=clientById(id), tx=data.tx.filter(t=>t.client===id&&balanceTx(t)>0).sort((a,b)=>b.date.localeCompare(a.date));return `<div class="modal open"><div class="modalbox"><div class="modalhead"><div><b>Pilih Nota Pembayaran</b><div class="muted">${esc(c?.name||"")}</div></div><button class="close" onclick="state.modal=null;render()">×</button></div><div class="modalbody">${tx.length?tx.map(t=>`<button class="btn ghost" style="width:100%;text-align:left;margin-bottom:8px;padding:12px" onclick="state.trxId='${t.id}';state.modal='payment';render()"><b>${esc(t.invoice)}</b><span style="float:right">Sisa ${money(balanceTx(t))}</span><div class="muted" style="margin-top:3px">${fmtDate(t.date)} · ${esc(t.note||"")}</div></button>`).join(""):`<div class="empty">Tidak ada nota yang masih memiliki sisa piutang.</div>`}</div></div></div>`}
+function openClientPaymentPicker(clientId){state.clientPaymentClientId=clientId;state.modal="client-payment-picker";state.clientPaymentAmount="";render()}
+function clientPaymentRows(clientId,amount){
+  const tx=data.tx.filter(t=>t.client===clientId&&balanceTx(t)>0).sort((a,b)=>a.date.localeCompare(b.date)||String(a.invoice).localeCompare(String(b.invoice)));
+  let remaining=Math.max(0,Number(amount)||0);
+  return tx.map(t=>{const bal=Number(balanceTx(t)||0);const alloc=Math.min(remaining,bal);remaining-=alloc;return {t,bal,alloc};});
+}
+function clientPaymentPicker(){
+  const id=state.clientPaymentClientId,c=clientById(id);
+  const total=data.tx.filter(t=>t.client===id).reduce((n,t)=>n+Number(balanceTx(t)||0),0);
+  const amount=Number(state.clientPaymentAmount)||0;
+  const rows=clientPaymentRows(id,amount);
+  const allocated=rows.reduce((n,r)=>n+r.alloc,0);
+  const remaining=Math.max(0,amount-allocated);
+  const after=Math.max(0,total-allocated);
+  const rowHtml=rows.length?rows.map(r=>`<div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;border:1px solid #e6eaf1;border-radius:10px;padding:10px 12px;margin-bottom:7px;background:${r.alloc>0?'#f8fbff':'#fff'}"><div><b>${esc(r.t.invoice)}</b><div class="muted" style="margin-top:3px">${fmtDate(r.t.date)} · ${esc(r.t.note||"")}</div></div><div style="text-align:right"><div class="muted" style="font-size:11px">Sisa ${money(r.bal)}</div><b style="color:${r.alloc>=r.bal?'#009b63':'#d97706'}">${r.alloc>0?money(r.alloc):"-"}</b></div></div>`).join(""):`<div class="empty">Tidak ada nota yang masih memiliki sisa piutang.</div>`;
+  return `<div class="modal open"><div class="modalbox"><div class="modalhead"><div><b>Pembayaran Client</b><div class="muted">${esc(c?.name||"")}</div></div><button class="close" onclick="state.modal=null;render()">×</button></div><div class="modalbody">
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px"><div class="hint" style="margin:0"><div class="muted">Total Sisa Piutang</div><b style="font-size:18px">${money(total)}</b></div><div class="hint" style="margin:0"><div class="muted">Sisa Setelah Pembayaran</div><b style="font-size:18px;color:${after===0?'#009b63':'#d9485f'}">${money(after)}</b></div></div>
+  <div class="field"><label>Tanggal Pembayaran</label><input id="cpmdate" type="date" value="${new Date().toISOString().slice(0,10)}"></div>
+  <div class="field"><label>Nominal Pembayaran</label><input id="cpamount" type="number" min="1" max="${total}" value="${amount||""}" placeholder="Masukkan nominal pembayaran" onchange="state.clientPaymentAmount=this.value;render()"></div>
+  <div class="field"><label>Metode Pembayaran</label><select id="cpmethod" onchange="toggleClientPaymentProof()"><option>Transfer</option>${session.role==="admin"?`<option>Cash</option>`:""}</select></div>
+  <div class="field"><label>Rekening Tujuan <span style="font-weight:400;color:#9aa4b6">(tampil di invoice)</span></label><select id="cprekening">${data.accounts.filter(a=>a.status.toLowerCase()==="aktif").map(a=>`<option value="${esc(a.id)}">${esc(a.bank)} - ${esc(a.number)} · a.n. ${esc(a.owner)}</option>`).join("")}</select></div>
+  <div class="field"><label>Bukti Transfer <span style="font-weight:400;color:#9aa4b6">(maks. 3 MB)</span></label><input id="cpproof" type="file" accept=".jpg,.jpeg,.png,.pdf" onchange="previewClientProof(event)"><div id="cpproofname" class="muted" style="margin-top:5px"></div></div>
+  <div class="field"><label>Catatan</label><input id="cpnote" placeholder="Keterangan pembayaran"></div>
+  <div class="hint" style="margin-top:12px"><b>Alokasi otomatis</b><br>Pembayaran akan dialokasikan dari invoice <b>tertua ke terbaru</b>. Tidak perlu memilih invoice satu per satu.</div>
+  <div style="margin-top:14px"><div style="font-weight:800;margin-bottom:8px">Rincian Alokasi</div>${rowHtml}</div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px"><div class="hint" style="margin:0"><div class="muted">Dialokasikan</div><b>${money(allocated)}</b></div><div class="hint" style="margin:0"><div class="muted">Kelebihan</div><b>${money(remaining)}</b></div></div>
+  <div class="actions" style="justify-content:flex-end;margin-top:16px"><button class="btn ghost" onclick="state.modal=null;render()">Batal</button><button class="btn primary" onclick="saveClientPayment()" ${!amount||amount>total||allocated<=0?'disabled':''}>Simpan Pembayaran</button></div>
+  </div></div></div>`;
+}
+function toggleClientPaymentProof(){const method=document.getElementById("cpmethod")?.value,file=document.getElementById("cpproof"),r=document.getElementById("cprekening");if(method==="Cash"){if(file){file.value="";file.disabled=true}if(r){r.value="";r.disabled=true}}else{if(file)file.disabled=false;if(r){r.disabled=false;if(!r.value){const a=data.accounts.find(a=>a.status.toLowerCase()==="aktif");if(a)r.value=a.id}}}}
+function previewClientProof(e){const f=e.target.files[0];if(!f)return;if(f.size>3*1024*1024){e.target.value="";return toast("Bukti maksimal 3 MB.")}document.getElementById("cpproofname").textContent=f.name}
+async function saveClientPayment(){
+  const clientId=state.clientPaymentClientId,amount=Number(document.getElementById("cpamount")?.value||0),c=clientById(clientId);
+  if(!clientId||!c)return toast("Client tidak ditemukan.");
+  if(!amount)return toast("Nominal pembayaran wajib diisi.");
+  const rows=clientPaymentRows(clientId,amount),allocated=rows.reduce((n,r)=>n+r.alloc,0),total=rows.reduce((n,r)=>n+r.bal,0);
+  if(amount>total)return toast("Nominal melebihi total sisa piutang: "+money(total));
+  if(allocated!==amount)return toast("Nominal belum dapat dialokasikan penuh.");
+  const method=document.getElementById("cpmethod").value;
+  if(method==="Cash"&&session.role!=="admin")return toast("Cash hanya dapat diinput Admin.");
+  const date=document.getElementById("cpmdate")?.value||new Date().toISOString().slice(0,10),note=document.getElementById("cpnote").value.trim(),rekeningId=method==="Transfer"?(document.getElementById("cprekening")?.value||""):"";
+  if(method==="Transfer"&&!rekeningId)return toast("Rekening tujuan wajib dipilih untuk pembayaran Transfer.");
+  const file=document.getElementById("cpproof")?.files?.[0];
+  if(file&&file.size>3*1024*1024)return toast("Bukti maksimal 3 MB.");
+  const allocations=rows.filter(r=>r.alloc>0);
+  const batchId=makeId();
+  let proofPath="";
+  try{
+    if(method==="Transfer"&&file){const safeName=file.name.replace(/[^a-zA-Z0-9._-]/g,"_");proofPath=`${clientId}/${batchId}-${safeName}`;const {error:upErr}=await sb.storage.from("bukti-pembayaran").upload(proofPath,file,{upsert:false,contentType:file.type||undefined});if(upErr)throw new Error("Upload bukti gagal: "+upErr.message)}
+    const paymentRows=allocations.map(r=>({payment_id:makeId(),trx_id:r.t.id,tanggal:date,nominal:r.alloc,metode:method,jenis:"Pembayaran",rekening_id:rekeningId||null,bukti:proofPath,keterangan:note,created_by:session.id}));
+    const {error:e}=await sb.from("payments").insert(paymentRows);if(e)throw e;
+    if(method==="Transfer"&&rekeningId){for(const r of allocations){const {error:te}=await sb.from("transactions").update({rekening_id:rekeningId}).eq("trx_id",r.t.id);if(te)throw te;}}
+    state.modal=null;state.clientPaymentAmount="";await loadFromApi();toast(`✓ Pembayaran ${money(amount)} dialokasikan ke ${allocations.length} invoice.`);
+  }catch(e){if(proofPath)await sb.storage.from("bukti-pembayaran").remove([proofPath]);toast("Gagal simpan pembayaran: "+e.message)}
+}
 function openClientModal(id=""){if(id&&session.role!=="admin")return toast("Edit client hanya untuk Admin.");state.clientEditId=id||null;state.modal="client";render()}
 function clientModal(){const c=state.clientEditId?clientById(state.clientEditId):null,editing=!!c;return `<div class="modal open"><div class="modalbox"><div class="modalhead"><b>${editing?"Edit Client":"Tambah Client"}</b><button class="close" onclick="state.modal=null;state.clientEditId=null;render()">×</button></div><div class="modalbody"><div class="formgrid"><div class="field full"><label>Nama Client</label><input id="cn" placeholder="Nama perusahaan / pelanggan" value="${esc(c?.name||"")}"></div><div class="field"><label>PIC / Kontak</label><input id="cp" value="${esc(c?.pic||"")}"></div><div class="field"><label>No. HP</label><input id="ct" value="${esc(c?.phone||"")}"></div><div class="field full"><label>Alamat</label><input id="ca" value="${esc(c?.address||"")}"></div></div><div class="actions" style="justify-content:flex-end;margin-top:18px"><button class="btn ghost" onclick="state.modal=null;state.clientEditId=null;render()">Batal</button><button class="btn primary" onclick="saveClient()">${editing?"Simpan Perubahan":"Simpan"}</button></div></div></div></div>`}
 async function saveClientToSupabase(){
