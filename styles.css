@@ -14,7 +14,15 @@ html[data-theme="light"] {
   --hero-muted: rgba(255, 255, 255, 0.80);
   --hero-border: rgba(255, 255, 255, 0.12);
 
-  --bg: #f4f6f9;
+  --bg: #f4f5f9;
+  --bg-mesh:
+    radial-gradient(at 8% 12%, rgba(237, 11, 104, 0.15) 0px, transparent 42%),
+    radial-gradient(at 92% 14%, rgba(139, 92, 246, 0.12) 0px, transparent 44%),
+    radial-gradient(at 78% 88%, rgba(255, 92, 160, 0.14) 0px, transparent 46%),
+    radial-gradient(at 15% 85%, rgba(237, 11, 104, 0.10) 0px, transparent 42%);
+  --glass-bg: rgba(255, 255, 255, 0.64);
+  --glass-card: rgba(255, 255, 255, 0.78);
+  --glass-border: rgba(255, 255, 255, 0.72);
   --surface: #ffffff;
   --surface-2: #f8fafc;
   --surface-hover: #f1f5f9;
@@ -56,7 +64,15 @@ html[data-theme="dark"] {
   --hero-muted: rgba(255, 255, 255, 0.72);
   --hero-border: rgba(255, 255, 255, 0.14);
 
-  --bg: #09090d;
+  --bg: #09090e;
+  --bg-mesh:
+    radial-gradient(at 8% 12%, rgba(237, 11, 104, 0.24) 0px, transparent 42%),
+    radial-gradient(at 92% 14%, rgba(124, 58, 237, 0.18) 0px, transparent 44%),
+    radial-gradient(at 80% 88%, rgba(136, 14, 70, 0.26) 0px, transparent 46%),
+    radial-gradient(at 14% 85%, rgba(237, 11, 104, 0.16) 0px, transparent 42%);
+  --glass-bg: rgba(16, 16, 24, 0.62);
+  --glass-card: rgba(18, 18, 26, 0.72);
+  --glass-border: rgba(255, 255, 255, 0.11);
   --surface: #121218;
   --surface-2: #191922;
   --surface-hover: #1f1f2b;
@@ -90,7 +106,9 @@ body {
   font-family: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-size: 13.5px;
   line-height: 1.5;
-  background: var(--bg);
+  background-color: var(--bg);
+  background-image: var(--bg-mesh);
+  background-attachment: fixed;
   color: var(--ink);
   -webkit-font-smoothing: antialiased;
 }
@@ -106,18 +124,16 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .app { min-height: 100vh; }
 .sidebar {
   position: fixed; left: 0; top: 0; bottom: 0; width: 236px;
-  background: rgba(255, 255, 255, 0.78);
-  backdrop-filter: blur(22px) saturate(180%);
-  -webkit-backdrop-filter: blur(22px) saturate(180%);
-  border-right: 1px solid var(--line);
-  box-shadow: 4px 0 24px rgba(15, 23, 42, 0.04);
+  background: var(--glass-bg);
+  backdrop-filter: blur(24px) saturate(190%);
+  -webkit-backdrop-filter: blur(24px) saturate(190%);
+  border-right: 1px solid var(--glass-border);
+  box-shadow: 4px 0 28px rgba(15, 23, 42, 0.06), inset -1px 0 0 rgba(255, 255, 255, 0.18);
   padding: 18px 12px 16px; z-index: 25; display: flex; flex-direction: column;
   transition: width 0.2s ease, padding 0.2s ease;
 }
 html[data-theme="dark"] .sidebar {
-  background: rgba(16, 16, 23, 0.80);
-  border-right-color: var(--line);
-  box-shadow: 4px 0 28px rgba(0, 0, 0, 0.45);
+  box-shadow: 4px 0 32px rgba(0, 0, 0, 0.5), inset -1px 0 0 rgba(255, 255, 255, 0.06);
 }
 .sidebar-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 6px 20px; position: relative; }
 .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
@@ -205,8 +221,10 @@ html[data-sidebar="collapsed"] .sb-theme-switch { grid-template-columns: 1fr; wi
 html[data-sidebar="collapsed"] .sb-theme-opt { padding: 6px; }
 html[data-sidebar="collapsed"] .main { margin-left: 76px; }
 .topbar {
-  min-height: 68px; background: var(--topbar-bg); backdrop-filter: blur(12px);
-  border-bottom: 1px solid var(--line);
+  min-height: 68px; background: var(--glass-bg);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  border-bottom: 1px solid var(--glass-border);
   display: flex; align-items: center; justify-content: space-between; gap: 14px;
   padding: 10px 26px; position: sticky; top: 0; z-index: 15;
 }
@@ -258,7 +276,7 @@ html[data-sidebar="collapsed"] .main { margin-left: 76px; }
 .content { width: 100%; max-width: none; padding: 20px 24px 56px; margin: 0; }
 
 /* Common Cards & Buttons */
-.card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); }
+.card { background: var(--glass-card); backdrop-filter: blur(16px) saturate(160%); -webkit-backdrop-filter: blur(16px) saturate(160%); border: 1px solid var(--glass-border); border-radius: 16px; box-shadow: var(--shadow); }
 .cardhead { padding: 15px 20px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .cardhead h2 { font-size: 14.5px; margin: 0; font-weight: 600; }
 .cardbody { padding: 16px 20px; overflow-x: auto; }
@@ -328,7 +346,8 @@ html[data-sidebar="collapsed"] .main { margin-left: 76px; }
 .dashboard-shell { display: grid; gap: 16px; }
 .fiscalis-kpis { display: grid; grid-template-columns: 1.15fr 1fr 1fr 0.85fr; gap: 14px; }
 .fkpi {
-  background: var(--surface); border: 1px solid var(--line); border-radius: 16px;
+  background: var(--glass-card); backdrop-filter: blur(16px) saturate(160%); -webkit-backdrop-filter: blur(16px) saturate(160%);
+  border: 1px solid var(--glass-border); border-radius: 16px;
   padding: 18px; box-shadow: var(--shadow); cursor: pointer;
   display: flex; flex-direction: column; justify-content: space-between; min-height: 148px;
   transition: transform 0.14s, border-color 0.14s;
@@ -370,7 +389,8 @@ html[data-sidebar="collapsed"] .main { margin-left: 76px; }
 /* Middle Row: Chart & Financial Summary */
 .dashboard-main-grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(320px, 1fr); gap: 14px; }
 .dashboard-card {
-  background: var(--surface); border: 1px solid var(--line); border-radius: 16px;
+  background: var(--glass-card); backdrop-filter: blur(16px) saturate(160%); -webkit-backdrop-filter: blur(16px) saturate(160%);
+  border: 1px solid var(--glass-border); border-radius: 16px;
   box-shadow: var(--shadow); display: flex; flex-direction: column; min-width: 0;
 }
 .dashboard-card-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 20px 6px; }
