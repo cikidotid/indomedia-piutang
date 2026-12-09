@@ -1,6 +1,7 @@
 /* =========================
  * SUPABASE CONFIGURATION
  * ========================= */
+const PREVIEW_NO_LOGIN = false;
 const SUPABASE_URL = "https://slmwnzvusdbbceocvedm.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_FPqI1h-YLgLK1Sir6Y9ZPA_BeetRIQr";
 const SUPABASE_ENABLED = SUPABASE_URL.startsWith("https://") && SUPABASE_ANON_KEY.length > 20;
@@ -131,7 +132,7 @@ let state = {
   page: "dashboard", clientId: null, clientEditId: null, trxId: null, modal: null,
   editId: null, productEditId: null, detailTab: "detail", dashboardRange: "14",
   trxFilter: "ALL", clientFilter: "ALL", payFilter: "ALL", dashQuery: "", notifOpen: false, userMenuOpen: false,
-  clientPaymentClientId: null, clientPaymentAmount: "", printTrxId: null
+  clientPaymentClientId: null, clientPaymentAmount: "", printTrxId: null, recapStatus: "BELUM"
 };
 
 const rupiah = (n) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n || 0);
@@ -167,15 +168,21 @@ function uiIcon(name) {
     moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
     search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
-    collapse: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 10l-2 2 2 2"/>',
-    expand: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M13 10l2 2-2 2"/>',
+    collapse: '<path d="m15 18-6-6 6-6"/>',
+    expand: '<path d="m9 18 6-6-6-6"/>',
     printer: '<path d="M6 9V3h12v6"/><rect x="4" y="9" width="16" height="8" rx="2"/><path d="M6 14h12v7H6z"/>',
     eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
     eyeOff: '<path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a13 13 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.5 13.5 0 0 0 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.39-1.61"/><path d="m2 2 20 20"/>',
     image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="9" r="1.5"/><path d="m21 15-5-5L5 20"/>',
-    upload: '<path d="M12 15V3M7 8l5-5 5 5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>'
+    upload: '<path d="M12 15V3M7 8l5-5 5 5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>',
+    logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/>'
   };
   return `<svg class="uiico" viewBox="0 0 24 24" aria-hidden="true">${paths[name] || ""}</svg>`;
+}
+function setTheme(next) {
+  document.documentElement.setAttribute("data-theme", next === "dark" ? "dark" : "light");
+  try { localStorage.setItem("indomedia_theme", next === "dark" ? "dark" : "light"); } catch (e) {}
+  render();
 }
 function isSidebarCollapsed() { return document.documentElement.getAttribute("data-sidebar") === "collapsed"; }
 function toggleSidebar() {
@@ -242,22 +249,29 @@ function render() {
   const initial = (session.name || "U").trim().charAt(0).toUpperCase();
   const roleShort = session.role === "admin" ? "ADM" : "USR";
 
+  const dark = getTheme() === "dark";
+  const emailDisplay = session.email || authUser?.email || `${session.username || "admin"}@indomedia.id`;
+  const headingText = state.page === "dashboard" ? `Welcome back, ${esc(session.name)}!` : pageTitle();
+
   root.innerHTML = `<div class="app">
     <aside class="sidebar">
       <div class="sidebar-head">
-        <div class="brand"><div class="brandmark"><img src="assets/logo.webp" alt="INDOMEDIA" width="36" height="36"></div><div><strong>INDOMEDIA</strong><small>PIUTANG</small></div></div>
+        <div class="brand"><div class="brandmark"><img src="assets/logo.webp" alt="INDOMEDIA" width="38" height="38"></div><div><strong>INDOMEDIA</strong><small>PIUTANG</small></div></div>
         <button type="button" id="sidebarToggleBtn" class="sidebar-toggle" onclick="toggleSidebar()" aria-label="${isSidebarCollapsed() ? "Perbesar sidebar" : "Perkecil sidebar"}" title="Perkecil / Perbesar Menu">${uiIcon(isSidebarCollapsed() ? "expand" : "collapse")}</button>
       </div>
       ${groups.map((g) => `<div class="nav-group-label">${g.label}</div><nav class="nav">${g.items.map((n) => `<button type="button" class="${state.page === n[0] ? "active" : ""}" title="${n[1]}" onclick="go('${n[0]}')">${navIcon(n[0])}<span>${n[1]}</span></button>`).join("")}</nav>`).join("")}
-      <div class="sidebar-promo">
-        <div class="sp-user"><div class="avatar">${esc(initial)}</div><div style="min-width:0"><b class="ellipsis" style="display:block;font-size:12.5px">${esc(session.name)}</b><div style="font-size:11px;opacity:.75">${session.role === "admin" ? "Administrator" : "User"}</div></div></div>
-        <button type="button" class="sp-btn" title="Buat Piutang Baru" onclick="openTrxModal()">${uiIcon("plus")}<span>Buat Piutang Baru</span></button>
+      <div class="sidebar-footer">
+        <button type="button" class="sb-foot-btn logout" title="Keluar" onclick="logout()">${uiIcon("logout")}<span>Keluar</span></button>
+        <div class="sb-theme-switch" role="group" aria-label="Pilih Tema">
+          <button type="button" class="sb-theme-opt ${!dark ? "active" : ""}" onclick="setTheme('light')" aria-label="Mode Terang" title="Mode Terang">${uiIcon("sun")}<span>Light</span></button>
+          <button type="button" class="sb-theme-opt ${dark ? "active" : ""}" onclick="setTheme('dark')" aria-label="Mode Gelap" title="Mode Gelap">${uiIcon("moon")}<span>Dark</span></button>
+        </div>
       </div>
     </aside>
     <main class="main">
       <header class="topbar">
         <div class="mobile-brand"><div class="brandmark"><img src="assets/logo.webp" alt="INDOMEDIA" width="32" height="32"></div><div><strong style="display:block;font-size:13px">INDOMEDIA</strong><small style="display:block;font-size:8px;color:var(--brand);font-weight:700;letter-spacing:1.4px">PIUTANG</small></div></div>
-        <div class="topbar-title"><h1>${pageTitle()}</h1><p>${pageSubtitle()}</p></div>
+        <div class="topbar-title"><h1>${headingText}</h1><p>${pageSubtitle()}</p></div>
         <div class="topbar-right">
           <div class="top-search-wrap">
             <span class="top-search-ico">${uiIcon("search")}</span>
@@ -268,9 +282,13 @@ function render() {
             <button type="button" class="theme-btn notif-btn" onclick="state.notifOpen=!state.notifOpen;state.userMenuOpen=false;state.dashQuery='';render()" aria-label="Notifikasi piutang 7 hari terakhir" title="Piutang 7 hari terakhir">${uiIcon("bell")}${weeklyCount ? `<span class="notif-badge">${weeklyCount > 99 ? "99+" : weeklyCount}</span>` : ""}</button>
             ${notifPopoverHtml()}
           </div>
-          ${themeButtonHtml()}
           <button type="button" class="btn primary sm" onclick="openTrxModal()">${uiIcon("plus")}<span>Piutang</span></button>
-          <div style="position:relative">
+          <div class="desktop-profile">
+            <span class="dp-av" aria-hidden="true">${esc(initial)}</span>
+            <div><div class="dp-name">${esc(session.name)}</div><div class="dp-email">${esc(emailDisplay)}</div></div>
+          </div>
+          <span class="mobile-only">${themeButtonHtml()}</span>
+          <div class="mobile-only" style="position:relative">
             <button type="button" class="user-pill" onclick="state.userMenuOpen=!state.userMenuOpen;state.notifOpen=false;render()" aria-label="Menu pengguna ${esc(session.name)}" title="${esc(session.name)} (${roleShort})">
               <span class="up-ico" aria-hidden="true">${esc(initial)}</span><span>${roleShort}</span>
             </button>
@@ -397,18 +415,38 @@ function dashboard() {
   if (!chartData.length) chartData = [addPoint("Kosong", 0, 0, "none")];
   chartPointsCache = chartData;
 
-  const maxBar = Math.max(1, ...chartData.map((x) => x.total)) * 1.15;
-  const maxIdx = chartData.reduce((best, cur, i, arr) => cur.total > arr[best].total ? i : best, 0);
-  const chartW = 580, chartH = 220, left = 48, right = 18, top = 16, bottom = 30, plotW = chartW - left - right, plotH = chartH - top - bottom;
-  const slotW = plotW / chartData.length, bw = Math.min(48, Math.max(20, slotW * 0.62));
-  const cxBar = (i) => left + slotW * i + slotW / 2, yBar = (v) => top + plotH - (v / maxBar) * plotH;
+  const maxVal = Math.max(1, ...chartData.map((x) => Math.max(x.total, x.paid))) * 1.15;
+  const chartW = 740, chartH = 228, left = 54, right = 22, top = 16, bottom = 30, plotW = chartW - left - right, plotH = chartH - top - bottom;
+  const baseY = top + plotH;
+  const px = (i) => chartData.length === 1 ? left + plotW / 2 : left + (plotW / (chartData.length - 1)) * i;
+  const py = (v) => baseY - (v / maxVal) * plotH;
+  const smoothLine = (pts) => {
+    if (pts.length === 1) return `M ${pts[0][0]} ${pts[0][1]}`;
+    let d = `M ${pts[0][0].toFixed(1)} ${pts[0][1].toFixed(1)}`;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [x0, y0] = pts[i], [x1, y1] = pts[i + 1];
+      const cx = (x0 + x1) / 2;
+      d += ` C ${cx.toFixed(1)} ${y0.toFixed(1)}, ${cx.toFixed(1)} ${y1.toFixed(1)}, ${x1.toFixed(1)} ${y1.toFixed(1)}`;
+    }
+    return d;
+  };
+  const smoothArea = (pts) => {
+    if (pts.length === 1) return "";
+    return `${smoothLine(pts)} L ${pts[pts.length - 1][0].toFixed(1)} ${baseY} L ${pts[0][0].toFixed(1)} ${baseY} Z`;
+  };
+  const piutangPts = chartData.map((m, i) => [px(i), py(m.total)]);
+  const paidPts = chartData.map((m, i) => [px(i), py(m.paid)]);
 
-  const hatchDefs = `<defs><pattern id="hatchSoft" width="8" height="8" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse"><rect width="8" height="8" fill="var(--chart-bar-soft)"/><line x1="0" y1="0" x2="0" y2="8" stroke="rgba(237,11,104,0.22)" stroke-width="3"/></pattern><pattern id="hatchActive" width="8" height="8" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse"><rect width="8" height="8" fill="var(--chart-bar-active)"/><line x1="0" y1="0" x2="0" y2="8" stroke="rgba(255,255,255,0.16)" stroke-width="3"/></pattern></defs>`;
-  const grid = [1, 0.75, 0.5, 0.25, 0].map((v) => { const yy = top + plotH - v * plotH; return `<line class="chart-grid" x1="${left}" x2="${chartW - right}" y1="${yy}" y2="${yy}"/><text class="chart-axis" x="${left - 8}" y="${yy + 4}" text-anchor="end">${moneyCompact(maxBar * v)}</text>`; }).join("");
-  const bars = chartData.map((m, i) => {
-    const yy = yBar(m.total), hh = Math.max(4, top + plotH - yy), isMax = i === maxIdx;
-    return `<rect x="${cxBar(i) - bw / 2}" y="${yy}" width="${bw}" height="${hh}" rx="8" fill="${isMax ? "url(#hatchActive)" : "url(#hatchSoft)"}"/><text class="chart-axis" x="${cxBar(i)}" y="${chartH - 8}" text-anchor="middle" style="${isMax ? "font-weight:700;fill:var(--ink)" : ""}">${esc(m.label)}</text><rect class="chart-hit" x="${cxBar(i) - slotW / 2}" y="${top}" width="${slotW}" height="${plotH}" onmouseenter="showChartTip(${i},event)" onmousemove="showChartTip(${i},event)" onmouseleave="hideChartTip()" onclick="showChartTip(${i},event)"/>`;
-  }).join("");
+  const areaDefs = `<defs>
+    <linearGradient id="areaPink" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#ed0b68" stop-opacity="0.28"/><stop offset="100%" stop-color="#ed0b68" stop-opacity="0.01"/></linearGradient>
+    <linearGradient id="areaGreen" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#10b981" stop-opacity="0.24"/><stop offset="100%" stop-color="#10b981" stop-opacity="0.01"/></linearGradient>
+  </defs>`;
+  const grid = [1, 0.75, 0.5, 0.25, 0].map((v) => { const yy = baseY - v * plotH; return `<line class="chart-grid" x1="${left}" x2="${chartW - right}" y1="${yy}" y2="${yy}"/><text class="chart-axis" x="${left - 10}" y="${yy + 4}" text-anchor="end">${moneyCompact(maxVal * v)}</text>`; }).join("");
+  const slotW = plotW / Math.max(chartData.length, 1);
+  const xLabels = chartData.map((m, i) => `<text class="chart-axis" x="${px(i).toFixed(1)}" y="${chartH - 8}" text-anchor="middle">${esc(m.label)}</text>`).join("");
+  const dots = chartData.map((m, i) => `<circle cx="${px(i).toFixed(1)}" cy="${py(m.total).toFixed(1)}" r="4.2" fill="var(--surface)" stroke="#ed0b68" stroke-width="2.4"/><circle cx="${px(i).toFixed(1)}" cy="${py(m.paid).toFixed(1)}" r="3.8" fill="var(--surface)" stroke="#10b981" stroke-width="2.2"/>`).join("");
+  const hits = chartData.map((m, i) => `<rect class="chart-hit" x="${(px(i) - slotW / 2).toFixed(1)}" y="${top}" width="${slotW.toFixed(1)}" height="${plotH}" onmouseenter="showChartTip(${i},event)" onmousemove="showChartTip(${i},event)" onmouseleave="hideChartTip()" onclick="showChartTip(${i},event)"/>`).join("");
+  const chartVisual = `${areaDefs}${grid}<path d="${smoothArea(piutangPts)}" fill="url(#areaPink)"/><path d="${smoothArea(paidPts)}" fill="url(#areaGreen)"/><path d="${smoothLine(piutangPts)}" fill="none" stroke="#ed0b68" stroke-width="2.6" stroke-linecap="round"/><path d="${smoothLine(paidPts)}" fill="none" stroke="#10b981" stroke-width="2.4" stroke-linecap="round"/>${dots}${xLabels}${hits}`;
 
   const lunasAmt = tx.filter((x) => (x.balanceApi ?? balanceTx(x)) <= 0).reduce((a, x) => a + (x.totalApi ?? totalTx(x)), 0);
   const segAmt = tx.filter((x) => { const b = x.balanceApi ?? balanceTx(x), p = x.paidApi ?? paidTx(x.id); return b > 0 && p > 0; }).reduce((a, x) => a + (x.totalApi ?? totalTx(x)), 0);
@@ -416,11 +454,11 @@ function dashboard() {
   const sumTot = Math.max(1, lunasAmt + segAmt + belAmt);
   const wBel = Math.max(8, Math.round((belAmt / sumTot) * 100)), wSeg = Math.max(8, Math.round((segAmt / sumTot) * 100)), wLun = Math.max(8, 100 - wBel - wSeg);
 
-  const ticks = 18, activeTicks = Math.round((pctPaid / 100) * ticks);
+  const ticks = 20, activeTicks = Math.round((pctPaid / 100) * ticks);
   const gaugeSvg = Array.from({ length: ticks }, (_, i) => {
     const rad = ((180 - (i / (ticks - 1)) * 180) * Math.PI) / 180;
-    const x1 = 110 + 68 * Math.cos(rad), y1 = 108 - 68 * Math.sin(rad), x2 = 110 + 88 * Math.cos(rad), y2 = 108 - 88 * Math.sin(rad);
-    return `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${i < activeTicks ? "#ed0b68" : "var(--seg-gray)"}" stroke-width="8" stroke-linecap="round"/>`;
+    const x1 = 130 + 76 * Math.cos(rad), y1 = 128 - 76 * Math.sin(rad), x2 = 130 + 104 * Math.cos(rad), y2 = 128 - 104 * Math.sin(rad);
+    return `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${i < activeTicks ? "#ed0b68" : "var(--seg-gray)"}" stroke-width="9" stroke-linecap="round"/>`;
   }).join("");
 
   return `<div class="dashboard-shell">
@@ -457,7 +495,10 @@ function dashboard() {
           </select>
         </div>
         <div class="head-big-num"><span class="big num">${money(t.total)}</span><span class="fkpi-pill green">↗ ${pctPaid}% tertagih</span></div>
-        <div class="chart-wrap"><div class="chart-stage"><div id="chartTooltip" class="chart-tooltip"></div><svg class="chart-svg" viewBox="0 0 ${chartW} ${chartH}" preserveAspectRatio="xMidYMid meet">${hatchDefs}${grid}${bars}</svg></div></div>
+        <div class="chart-wrap">
+          <div class="chart-stage"><div id="chartTooltip" class="chart-tooltip"></div><svg class="chart-svg" viewBox="0 0 ${chartW} ${chartH}" preserveAspectRatio="xMidYMid meet">${chartVisual}</svg></div>
+          <div class="chart-legend"><span><i class="ld" style="background:#ed0b68"></i>Piutang</span><span><i class="ld" style="background:#10b981"></i>Pembayaran</span></div>
+        </div>
       </div>
 
       <div class="dashboard-card">
@@ -465,14 +506,14 @@ function dashboard() {
         <div class="head-big-num"><span class="big num">${money(t.balance)}</span><span class="muted">sisa piutang</span></div>
         <div class="fin-summary-body">
           <div class="seg-bar">
-            <div class="seg-block" style="width:${wBel}%;background:repeating-linear-gradient(45deg,#ed0b68,#ed0b68 6px,#ff4d94 6px,#ff4d94 10px)"></div>
-            <div class="seg-block" style="width:${wSeg}%;background:repeating-linear-gradient(45deg,#4d0a27,#4d0a27 6px,#6e1139 6px,#6e1139 10px)"></div>
-            <div class="seg-block" style="width:${wLun}%;background:var(--seg-gray)"></div>
+            <button type="button" class="seg-block" style="width:${wBel}%;background:repeating-linear-gradient(45deg,#ed0b68,#ed0b68 6px,#ff4d94 6px,#ff4d94 10px)" title="Klik untuk lihat nota Belum Lunas (${statuses.belum})" aria-label="Rekapan Belum Lunas" onclick="openRecapModal('BELUM')"></button>
+            <button type="button" class="seg-block" style="width:${wSeg}%;background:repeating-linear-gradient(45deg,#4d0a27,#4d0a27 6px,#6e1139 6px,#6e1139 10px)" title="Klik untuk lihat nota Dibayar Sebagian (${statuses.sebagian})" aria-label="Rekapan Dibayar Sebagian" onclick="openRecapModal('SEBAGIAN')"></button>
+            <button type="button" class="seg-block" style="width:${wLun}%;background:var(--seg-gray)" title="Klik untuk lihat nota Lunas (${statuses.lunas})" aria-label="Rekapan Lunas" onclick="openRecapModal('LUNAS')"></button>
           </div>
           <div class="seg-metrics">
-            <div class="seg-metric"><div class="dot-label"><span class="dot" style="background:#ed0b68"></span>Belum Lunas</div><div class="val num">${moneyCompact(belAmt)}</div><div class="pct">${Math.round((belAmt / sumTot) * 100)}%</div></div>
-            <div class="seg-metric"><div class="dot-label"><span class="dot" style="background:#4d0a27"></span>Sebagian</div><div class="val num">${moneyCompact(segAmt)}</div><div class="pct">${Math.round((segAmt / sumTot) * 100)}%</div></div>
-            <div class="seg-metric"><div class="dot-label"><span class="dot" style="background:var(--seg-gray)"></span>Lunas</div><div class="val num">${moneyCompact(lunasAmt)}</div><div class="pct">${Math.round((lunasAmt / sumTot) * 100)}%</div></div>
+            <div class="seg-metric" onclick="openRecapModal('BELUM')" title="Lihat daftar Belum Lunas"><div class="dot-label"><span class="dot" style="background:#ed0b68"></span>Belum Lunas</div><div class="val num">${moneyCompact(belAmt)}</div><div class="pct">${Math.round((belAmt / sumTot) * 100)}% · ${statuses.belum} nota</div></div>
+            <div class="seg-metric" onclick="openRecapModal('SEBAGIAN')" title="Lihat daftar Dibayar Sebagian"><div class="dot-label"><span class="dot" style="background:#4d0a27"></span>Sebagian</div><div class="val num">${moneyCompact(segAmt)}</div><div class="pct">${Math.round((segAmt / sumTot) * 100)}% · ${statuses.sebagian} nota</div></div>
+            <div class="seg-metric" onclick="openRecapModal('LUNAS')" title="Lihat daftar Lunas"><div class="dot-label"><span class="dot" style="background:var(--seg-gray)"></span>Lunas</div><div class="val num">${moneyCompact(lunasAmt)}</div><div class="pct">${Math.round((lunasAmt / sumTot) * 100)}% · ${statuses.lunas} nota</div></div>
           </div>
           <button type="button" class="btn ghost" style="width:100%" onclick="go('transactions')">Lihat semua transaksi →</button>
         </div>
@@ -491,11 +532,11 @@ function dashboard() {
       <div class="dashboard-card">
         <div class="dashboard-card-head"><h3>Rasio Tertagih</h3><span class="badge green">${tx.length} Nota</span></div>
         <div class="gauge-body">
-          <svg class="gauge-svg" viewBox="0 0 220 125">${gaugeSvg}<text x="110" y="92" text-anchor="middle" style="font-size:24px;font-weight:700;fill:var(--ink)">${pctPaid}%</text><text x="110" y="112" text-anchor="middle" style="font-size:11px;fill:var(--muted)">Tertagih dari total</text></svg>
+          <svg class="gauge-svg" viewBox="0 0 260 144">${gaugeSvg}<text x="130" y="106" text-anchor="middle" style="font-size:30px;font-weight:800;fill:var(--ink)">${pctPaid}%</text><text x="130" y="128" text-anchor="middle" style="font-size:12px;fill:var(--muted)">Tertagih dari total</text></svg>
           <div class="gauge-legend">
-            <div class="gauge-row"><span class="gl"><span class="gd" style="background:#ed0b68"></span>Belum Lunas (${statuses.belum})</span><b>${Math.round((statuses.belum / totalStatus) * 100)}%</b></div>
-            <div class="gauge-row"><span class="gl"><span class="gd" style="background:#f59e0b"></span>Dibayar Sebagian (${statuses.sebagian})</span><b>${Math.round((statuses.sebagian / totalStatus) * 100)}%</b></div>
-            <div class="gauge-row"><span class="gl"><span class="gd" style="background:var(--green)"></span>Lunas (${statuses.lunas})</span><b>${Math.round((statuses.lunas / totalStatus) * 100)}%</b></div>
+            <div class="gauge-row" style="cursor:pointer" onclick="openRecapModal('BELUM')"><span class="gl"><span class="gd" style="background:#ed0b68"></span>Belum Lunas (${statuses.belum})</span><b>${Math.round((statuses.belum / totalStatus) * 100)}%</b></div>
+            <div class="gauge-row" style="cursor:pointer" onclick="openRecapModal('SEBAGIAN')"><span class="gl"><span class="gd" style="background:#f59e0b"></span>Dibayar Sebagian (${statuses.sebagian})</span><b>${Math.round((statuses.sebagian / totalStatus) * 100)}%</b></div>
+            <div class="gauge-row" style="cursor:pointer" onclick="openRecapModal('LUNAS')"><span class="gl"><span class="gd" style="background:var(--green)"></span>Lunas (${statuses.lunas})</span><b>${Math.round((statuses.lunas / totalStatus) * 100)}%</b></div>
           </div>
         </div>
       </div>
@@ -510,7 +551,7 @@ function clientsPage() {
   if (state.clientId) return clientDetail(state.clientId);
   const q = (document.getElementById("clientSearch")?.value || "").toLowerCase();
   return `<div class="toolbar"><div class="filter-pills">${[["ALL", "Semua Client"], ["UNPAID", "Ada Piutang"], ["LUNAS", "Lunas"]].map(([k, l]) => `<button type="button" class="pill-btn ${state.clientFilter === k ? "active" : ""}" onclick="state.clientFilter='${k}';render()">${l}</button>`).join("")}</div><div class="actions"><div class="search"><span class="sico">${uiIcon("search")}</span><input id="clientSearch" value="${esc(q)}" oninput="filterClients()" placeholder="Cari client / PIC / HP..."></div><button type="button" class="btn primary" onclick="openClientModal()">+ Tambah Client</button></div></div>
-  <div class="card"><div class="cardbody" id="clientTable">${clientRows(filterClientsList(q))}</div></div>`;
+  <div class="card list-card"><div class="cardbody" id="clientTable">${clientRows(filterClientsList(q))}</div></div>`;
 }
 function filterClientsList(q) {
   return data.clients.filter((c) => {
@@ -556,7 +597,7 @@ function filterTxList(q) {
 }
 function transactionsPage() {
   return `<div class="toolbar"><div class="filter-pills">${[["ALL", "Semua"], ["BELUM", "Belum Bayar"], ["SEBAGIAN", "Sebagian"], ["LUNAS", "Lunas"]].map(([k, l]) => `<button type="button" class="pill-btn ${state.trxFilter === k ? "active" : ""}" onclick="state.trxFilter='${k}';render()">${l}</button>`).join("")}</div><div class="actions"><div class="search"><span class="sico">${uiIcon("search")}</span><input id="trxSearch" oninput="filterTx()" placeholder="Cari invoice / client..."></div><button type="button" class="btn primary" onclick="openTrxModal()">+ Buat Piutang</button></div></div>
-  <div class="card"><div class="cardbody" id="trxTable">${txListHtml(filterTxList(""))}</div></div>`;
+  <div class="card list-card"><div class="cardbody" id="trxTable">${txListHtml(filterTxList(""))}</div></div>`;
 }
 function txListHtml(arr) {
   if (!arr.length) return `<div class="empty">Transaksi tidak ditemukan.</div>`;
@@ -571,7 +612,7 @@ function paymentsPage() {
   const desktop = ps.length ? `<div class="table-mobile-hidden"><table class="table"><thead><tr><th>Tanggal</th><th>Transaksi</th><th>Client</th><th>Jenis</th><th>Metode</th><th class="right">Nominal</th><th>Bukti</th><th>Input</th></tr></thead><tbody>${ps.map((p) => { const t = txById(p.trx), c = clientById(t?.client); return `<tr><td>${fmtDate(p.date)}</td><td><button type="button" style="border:0;background:none;color:var(--brand);font-weight:600;padding:0" onclick="openTrx('${p.trx}')">${esc(t?.invoice || p.trx)}</button></td><td><div style="display:flex;align-items:center;gap:8px">${clientAvatarHtml(c)}<span>${esc(c?.name || "-")}</span></div></td><td><b>${esc(p.type || "Pembayaran")}</b></td><td>${esc(p.method)}</td><td class="right"><b>${money(p.amount)}</b></td><td>${p.proof ? `<button type="button" class="btn ghost sm" onclick="viewProof('${esc(p.proof)}')">${uiIcon("image")}<span>Lihat</span></button>` : "-"}</td><td>${esc(userDisplayName(p.by))}</td></tr>`; }).join("")}</tbody></table></div>` : `<div class="empty">Belum ada pembayaran.</div>`;
   const mobile = ps.length ? `<div class="mobile-list">${ps.map((p) => { const t = txById(p.trx), c = clientById(t?.client), bal = t ? balanceTx(t) : 0, st = t ? statusTx(t) : "-"; return `<div class="mobile-data-card" onclick="openTrx('${p.trx}')"><div class="mobile-data-top"><div style="display:flex;align-items:center;gap:9px;min-width:0">${clientAvatarHtml(c)}<div style="min-width:0"><div class="mobile-data-title ellipsis">${esc(t?.invoice || p.trx)}</div><div class="mobile-data-sub ellipsis">${esc(c?.name || "-")} · ${esc(p.method)}</div></div></div>${badge(st)}</div><div class="mobile-data-grid"><div><span>Nominal Bayar</span><b style="color:var(--green)">${money(p.amount)}</b></div><div><span>Sisa Nota</span><b>${money(bal)}</b></div></div></div>`; }).join("")}</div>` : "";
   return `<div class="toolbar"><div class="filter-pills">${[["ALL", "Semua Metode"], ["Transfer", "Transfer"], ["Cash", "Cash"]].map(([k, l]) => `<button type="button" class="pill-btn ${state.payFilter === k ? "active" : ""}" onclick="state.payFilter='${k}';render()">${l}</button>`).join("")}</div><span class="muted">Transfer: Admin &amp; User · Cash: Admin</span></div>
-  <div class="card"><div class="cardbody">${desktop}${mobile}</div></div>`;
+  <div class="card list-card"><div class="cardbody">${desktop}${mobile}</div></div>`;
 }
 
 function accountsPage() {
@@ -603,7 +644,7 @@ function productsPage() {
 function usersPage() {
   const rows = data.users.map((u) => `<tr><td><b>${esc(u.name)}</b></td><td>${esc(u.username)}</td><td>${esc(u.email || "-")}</td><td>${esc(u.role)}</td><td><span class="badge ${String(u.status).toLowerCase() === "aktif" ? "green" : "red"}">${esc(u.status)}</span></td></tr>`).join("");
   const mobile = data.users.map((u) => `<div class="mobile-data-card"><div class="mobile-data-top"><div><div class="mobile-data-title">${esc(u.name)}</div><div class="mobile-data-sub">${esc(u.email || u.username || "-")}</div></div><span class="badge ${String(u.status).toLowerCase() === "aktif" ? "green" : "red"}">${esc(u.status)}</span></div><div class="mobile-data-grid"><div><span>Username</span><b>${esc(u.username)}</b></div><div><span>Role</span><b>${esc(u.role)}</b></div></div></div>`).join("");
-  return `<div class="pagehead"><div><h2>Manajemen User</h2><div class="muted">Kelola akun login dan hak akses Admin / User</div></div><button type="button" class="btn primary" onclick="openUserModal()">+ Tambah User</button></div><div class="card"><div class="cardbody">${data.users.length ? `<div class="table-mobile-hidden"><table class="table"><thead><tr><th>Nama</th><th>Username</th><th>Email</th><th>Role</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table></div><div class="mobile-list">${mobile}</div>` : `<div class="empty">Belum ada user.</div>`}</div></div>`;
+  return `<div class="pagehead"><div><h2>Manajemen User</h2><div class="muted">Kelola akun login dan hak akses Admin / User</div></div><button type="button" class="btn primary" onclick="openUserModal()">+ Tambah User</button></div><div class="card list-card"><div class="cardbody">${data.users.length ? `<div class="table-mobile-hidden"><table class="table"><thead><tr><th>Nama</th><th>Username</th><th>Email</th><th>Role</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table></div><div class="mobile-list">${mobile}</div>` : `<div class="empty">Belum ada user.</div>`}</div></div>`;
 }
 
 /* =========================
@@ -665,13 +706,36 @@ async function login() {
 function showLoginError(msg) { const e = document.getElementById("loginerr"); if (e) { e.textContent = msg; e.style.display = "block"; } else toast(msg); }
 async function loadAuthProfile() {
   session = null; if (!authUser) return;
-  const { data, error } = await sb.from("users").select("user_id,username,nama,role,status").eq("auth_user_id", authUser.id).maybeSingle();
+  const { data, error } = await sb.from("users").select("user_id,username,email,nama,role,status").eq("auth_user_id", authUser.id).maybeSingle();
   if (error) throw error;
   if (!data) throw new Error("Akun Auth belum dihubungkan ke users.auth_user_id.");
   if (String(data.status).toLowerCase() !== "aktif") throw new Error("User tidak aktif.");
-  session = { id: data.user_id, name: data.nama, role: data.role, username: data.username };
+  session = { id: data.user_id, name: data.nama, role: data.role, username: data.username, email: data.email || authUser.email || "" };
+}
+function loadPreviewDummy() {
+  const today = new Date(), dOff = (n) => { const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  session = { id: "U001", name: "Admin Indomedia", role: "admin", username: "admin", email: "admin@indomedia.id" };
+  data = {
+    users: [{ id: "U001", username: "admin", email: "admin@indomedia.id", name: "Admin Indomedia", role: "admin", status: "Aktif" }, { id: "U002", username: "kasir", email: "kasir@indomedia.id", name: "Staff Kasir", role: "user", status: "Aktif" }],
+    accounts: [{ id: "R001", bank: "BCA", number: "1234567890", owner: "INDOMEDIA", status: "Aktif" }, { id: "R002", bank: "BRI", number: "9876543210", owner: "INDOMEDIA", status: "Aktif" }],
+    products: [{ id: "P001", name: "Banner Flexi 280gr", unit: "m2", cat: "Outdoor", price: 25000 }, { id: "P002", name: "Sticker Vinyl Glossy", unit: "Pcs", cat: "Sticker", price: 5000 }, { id: "P003", name: "Brosur A4 Art Paper", unit: "Pcs", cat: "Offset", price: 1500 }, { id: "P004", name: "Kartu Nama Art Carton", unit: "Box", cat: "Kartu Nama", price: 75000 }],
+    clients: [{ id: "CL-0001", name: "PT ABC Advertising", pic: "Budi Santoso", phone: "0812-3456-7890", address: "Jl. Merdeka No. 123", active: true, status: "Aktif" }, { id: "CL-0002", name: "CV Maju Bersama", pic: "Andi Wijaya", phone: "0852-1111-2222", address: "Jl. Pelabuhan", active: true, status: "Aktif" }, { id: "CL-0003", name: "Toko Sinar Jaya", pic: "Siti Rahma", phone: "0821-3333-4444", address: "Jl. Ahmad Yani", active: true, status: "Aktif" }, { id: "CL-0004", name: "PT Kreatif Nusantara", pic: "Rian Pratama", phone: "0813-5555-6666", address: "Jl. Industri No. 7", active: true, status: "Aktif" }],
+    tx: [
+      { id: "TRX-001", client: "CL-0001", date: dOff(1), invoice: "INV-20261209-001", note: "Cetak banner & sticker event", account: "R001", createdBy: "U001", items: [{ name: "Banner Flexi 280gr", spec: "3 × 1 m", qty: 4, unit: "m2", price: 75000, discount: 0 }, { name: "Sticker Vinyl Glossy", spec: "20 × 30 cm", qty: 100, unit: "Pcs", price: 5000, discount: 0 }] },
+      { id: "TRX-002", client: "CL-0001", date: dOff(3), invoice: "INV-20261207-001", note: "Brosur promosi", account: "R001", createdBy: "U001", items: [{ name: "Brosur A4 Art Paper", spec: "2 Sisi", qty: 500, unit: "Pcs", price: 1500, discount: 0 }] },
+      { id: "TRX-003", client: "CL-0002", date: dOff(5), invoice: "INV-20261205-001", note: "Spanduk kegiatan", account: "R002", createdBy: "U002", items: [{ name: "Banner Flexi 280gr", spec: "4 × 1 m", qty: 6, unit: "m2", price: 50000, discount: 0 }] },
+      { id: "TRX-004", client: "CL-0004", date: dOff(2), invoice: "INV-20261208-001", note: "Paket branding pameran", account: "R002", createdBy: "U001", items: [{ name: "Banner Flexi 280gr", spec: "Backdrop 5 × 3 m", qty: 15, unit: "m2", price: 35000, discount: 5 }, { name: "Brosur A4 Art Paper", spec: "Lipat 3", qty: 1000, unit: "Pcs", price: 1500, discount: 10 }] }
+    ],
+    payments: [
+      { id: "PAY-001", trx: "TRX-001", date: dOff(1), amount: 350000, method: "Transfer", account: "R001", proof: "", note: "DP", type: "DP / Uang Muka", by: "U001" },
+      { id: "PAY-002", trx: "TRX-002", date: dOff(2), amount: 750000, method: "Transfer", account: "R001", proof: "", note: "Lunas", type: "Pelunasan", by: "U001" }
+    ]
+  };
+  apiDashboard = null;
+  render();
 }
 async function restoreAuth() {
+  if (PREVIEW_NO_LOGIN) { loadPreviewDummy(); return; }
   if (!SUPABASE_ENABLED || !sb) { render(); return; }
   const { data: { session: s } } = await sb.auth.getSession();
   if (!s) { render(); return; }
@@ -700,7 +764,29 @@ function modalHtml() {
   if (state.modal === "user") return userModal();
   if (state.modal === "mobile-more") return mobileMoreModal();
   if (state.modal === "print") return printPickerModal();
+  if (state.modal === "recap") return recapModal();
   return "";
+}
+function openRecapModal(status) { state.recapStatus = status || "BELUM"; state.modal = "recap"; render(); }
+function recapModal() {
+  const st = state.recapStatus || "BELUM";
+  const list = [...data.tx].filter((t) => {
+    const bal = t.balanceApi ?? balanceTx(t), paid = t.paidApi ?? paidTx(t.id);
+    if (st === "LUNAS") return bal <= 0;
+    if (st === "SEBAGIAN") return bal > 0 && paid > 0;
+    return paid <= 0 && bal > 0;
+  }).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const sumTot = list.reduce((a, t) => a + (t.totalApi ?? totalTx(t)), 0);
+  const sumBal = list.reduce((a, t) => a + (t.balanceApi ?? balanceTx(t)), 0);
+  const titleMap = { BELUM: "Belum Lunas", SEBAGIAN: "Dibayar Sebagian", LUNAS: "Lunas" };
+  return `<div class="modal open" role="dialog" aria-modal="true"><div class="modalbox">
+    <div class="modalhead"><div><b>Rekapan Nota · ${titleMap[st]}</b><div class="muted">${list.length} nota · Total ${money(sumTot)}${st !== "LUNAS" ? ` · Sisa ${money(sumBal)}` : ""}</div></div><button type="button" class="close" aria-label="Tutup" onclick="closeModal()">×</button></div>
+    <div class="modalbody">
+      <div class="filter-pills" style="margin-bottom:14px">${[["BELUM", "Belum Lunas"], ["SEBAGIAN", "Sebagian"], ["LUNAS", "Lunas"]].map(([k, l]) => `<button type="button" class="pill-btn ${st === k ? "active" : ""}" onclick="state.recapStatus='${k}';render()">${l}</button>`).join("")}</div>
+      ${list.length ? `<div class="table-mobile-hidden"><table class="table"><thead><tr><th>Invoice</th><th>Client</th><th>Tanggal</th><th class="right">Total</th><th class="right">Sisa</th><th>Status</th></tr></thead><tbody>${list.map((t) => { const c = clientById(t.client), tot = t.totalApi ?? totalTx(t), bal = t.balanceApi ?? balanceTx(t), s = t.statusApi || statusTx(t); return `<tr class="clickable" onclick="openTrx('${t.id}')"><td><b style="color:var(--brand)">${esc(t.invoice)}</b></td><td><div style="display:flex;align-items:center;gap:8px">${clientAvatarHtml(c)}<span>${esc(c?.name || "-")}</span></div></td><td>${fmtDate(t.date)}</td><td class="right">${money(tot)}</td><td class="right"><b>${money(bal)}</b></td><td>${badge(s)}</td></tr>`; }).join("")}</tbody></table></div>
+      <div class="mobile-list">${list.map((t) => { const c = clientById(t.client), tot = t.totalApi ?? totalTx(t), bal = t.balanceApi ?? balanceTx(t), s = t.statusApi || statusTx(t); return `<div class="mobile-data-card" onclick="openTrx('${t.id}')"><div class="mobile-data-top"><div style="display:flex;align-items:center;gap:9px;min-width:0">${clientAvatarHtml(c)}<div style="min-width:0"><div class="mobile-data-title ellipsis">${esc(t.invoice)}</div><div class="mobile-data-sub ellipsis">${esc(c?.name || "-")} · ${fmtDate(t.date)}</div></div></div>${badge(s)}</div><div class="mobile-data-grid"><div><span>Total</span><b>${money(tot)}</b></div><div><span>Sisa</span><b>${money(bal)}</b></div></div></div>`; }).join("")}</div>` : `<div class="empty">Tidak ada nota dengan status ${titleMap[st]}.</div>`}
+    </div>
+  </div></div>`;
 }
 function openPrintModal(id) { state.printTrxId = id; state.modal = "print"; render(); }
 function printPickerModal() {
