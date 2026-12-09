@@ -416,24 +416,19 @@ function dashboard() {
   chartPointsCache = chartData;
 
   const maxVal = Math.max(1, ...chartData.map((x) => Math.max(x.total, x.paid))) * 1.15;
-  const chartW = 740, chartH = 228, left = 54, right = 22, top = 16, bottom = 30, plotW = chartW - left - right, plotH = chartH - top - bottom;
-  const baseY = top + plotH;
-  const px = (i) => chartData.length === 1 ? left + plotW / 2 : left + (plotW / (chartData.length - 1)) * i;
+  const chartW = 1000, chartH = 220, padY = 8, plotH = chartH - padY * 2, baseY = chartH - padY;
+  const px = (i) => chartData.length === 1 ? chartW / 2 : (chartW / (chartData.length - 1)) * i;
   const py = (v) => baseY - (v / maxVal) * plotH;
   const smoothLine = (pts) => {
     if (pts.length === 1) return `M ${pts[0][0]} ${pts[0][1]}`;
     let d = `M ${pts[0][0].toFixed(1)} ${pts[0][1].toFixed(1)}`;
     for (let i = 0; i < pts.length - 1; i++) {
-      const [x0, y0] = pts[i], [x1, y1] = pts[i + 1];
-      const cx = (x0 + x1) / 2;
+      const [x0, y0] = pts[i], [x1, y1] = pts[i + 1], cx = (x0 + x1) / 2;
       d += ` C ${cx.toFixed(1)} ${y0.toFixed(1)}, ${cx.toFixed(1)} ${y1.toFixed(1)}, ${x1.toFixed(1)} ${y1.toFixed(1)}`;
     }
     return d;
   };
-  const smoothArea = (pts) => {
-    if (pts.length === 1) return "";
-    return `${smoothLine(pts)} L ${pts[pts.length - 1][0].toFixed(1)} ${baseY} L ${pts[0][0].toFixed(1)} ${baseY} Z`;
-  };
+  const smoothArea = (pts) => pts.length === 1 ? "" : `${smoothLine(pts)} L ${pts[pts.length - 1][0].toFixed(1)} ${baseY} L ${pts[0][0].toFixed(1)} ${baseY} Z`;
   const piutangPts = chartData.map((m, i) => [px(i), py(m.total)]);
   const paidPts = chartData.map((m, i) => [px(i), py(m.paid)]);
 
@@ -441,12 +436,18 @@ function dashboard() {
     <linearGradient id="areaPink" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#ed0b68" stop-opacity="0.28"/><stop offset="100%" stop-color="#ed0b68" stop-opacity="0.01"/></linearGradient>
     <linearGradient id="areaGreen" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#10b981" stop-opacity="0.24"/><stop offset="100%" stop-color="#10b981" stop-opacity="0.01"/></linearGradient>
   </defs>`;
-  const grid = [1, 0.75, 0.5, 0.25, 0].map((v) => { const yy = baseY - v * plotH; return `<line class="chart-grid" x1="${left}" x2="${chartW - right}" y1="${yy}" y2="${yy}"/><text class="chart-axis" x="${left - 10}" y="${yy + 4}" text-anchor="end">${moneyCompact(maxVal * v)}</text>`; }).join("");
-  const slotW = plotW / Math.max(chartData.length, 1);
-  const xLabels = chartData.map((m, i) => `<text class="chart-axis" x="${px(i).toFixed(1)}" y="${chartH - 8}" text-anchor="middle">${esc(m.label)}</text>`).join("");
-  const dots = chartData.map((m, i) => `<circle cx="${px(i).toFixed(1)}" cy="${py(m.total).toFixed(1)}" r="4.2" fill="var(--surface)" stroke="#ed0b68" stroke-width="2.4"/><circle cx="${px(i).toFixed(1)}" cy="${py(m.paid).toFixed(1)}" r="3.8" fill="var(--surface)" stroke="#10b981" stroke-width="2.2"/>`).join("");
-  const hits = chartData.map((m, i) => `<rect class="chart-hit" x="${(px(i) - slotW / 2).toFixed(1)}" y="${top}" width="${slotW.toFixed(1)}" height="${plotH}" onmouseenter="showChartTip(${i},event)" onmousemove="showChartTip(${i},event)" onmouseleave="hideChartTip()" onclick="showChartTip(${i},event)"/>`).join("");
-  const chartVisual = `${areaDefs}${grid}<path d="${smoothArea(piutangPts)}" fill="url(#areaPink)"/><path d="${smoothArea(paidPts)}" fill="url(#areaGreen)"/><path d="${smoothLine(piutangPts)}" fill="none" stroke="#ed0b68" stroke-width="2.6" stroke-linecap="round"/><path d="${smoothLine(paidPts)}" fill="none" stroke="#10b981" stroke-width="2.4" stroke-linecap="round"/>${dots}${xLabels}${hits}`;
+  const yTicks = [1, 0.75, 0.5, 0.25, 0];
+  const grid = yTicks.map((v) => { const yy = baseY - v * plotH; return `<line class="chart-grid" x1="0" x2="${chartW}" y1="${yy.toFixed(1)}" y2="${yy.toFixed(1)}"/>`; }).join("");
+  const yLabelsHtml = yTicks.map((v) => `<span>${moneyCompact(maxVal * v)}</span>`).join("");
+  const everyX = chartData.length > 9 ? Math.ceil(chartData.length / 8) : 1;
+  const xLabelsHtml = chartData.map((m, i) => (i % everyX === 0 || i === chartData.length - 1) ? `<span>${esc(m.label)}</span>` : "").join("");
+  const dotsHtml = chartData.map((m, i) => {
+    const lx = (px(i) / chartW) * 100, ty1 = (py(m.total) / chartH) * 100, ty2 = (py(m.paid) / chartH) * 100;
+    return `<span class="chart-dot-el pink" style="left:${lx.toFixed(2)}%;top:${ty1.toFixed(2)}%"></span><span class="chart-dot-el green" style="left:${lx.toFixed(2)}%;top:${ty2.toFixed(2)}%"></span>`;
+  }).join("");
+  const slotW = chartW / Math.max(chartData.length, 1);
+  const hits = chartData.map((m, i) => `<rect class="chart-hit" x="${Math.max(0, px(i) - slotW / 2).toFixed(1)}" y="0" width="${slotW.toFixed(1)}" height="${chartH}" onmouseenter="showChartTip(${i},event)" onmousemove="showChartTip(${i},event)" onmouseleave="hideChartTip()" onclick="showChartTip(${i},event)"/>`).join("");
+  const chartVisual = `${areaDefs}${grid}<path d="${smoothArea(piutangPts)}" fill="url(#areaPink)"/><path d="${smoothArea(paidPts)}" fill="url(#areaGreen)"/><path d="${smoothLine(piutangPts)}" fill="none" stroke="#ed0b68" stroke-width="2.5" stroke-linecap="round" vector-effect="non-scaling-stroke"/><path d="${smoothLine(paidPts)}" fill="none" stroke="#10b981" stroke-width="2.3" stroke-linecap="round" vector-effect="non-scaling-stroke"/>${hits}`;
 
   const lunasAmt = tx.filter((x) => (x.balanceApi ?? balanceTx(x)) <= 0).reduce((a, x) => a + (x.totalApi ?? totalTx(x)), 0);
   const segAmt = tx.filter((x) => { const b = x.balanceApi ?? balanceTx(x), p = x.paidApi ?? paidTx(x.id); return b > 0 && p > 0; }).reduce((a, x) => a + (x.totalApi ?? totalTx(x)), 0);
@@ -496,7 +497,13 @@ function dashboard() {
         </div>
         <div class="head-big-num"><span class="big num">${money(t.total)}</span><span class="fkpi-pill green">↗ ${pctPaid}% tertagih</span></div>
         <div class="chart-wrap">
-          <div class="chart-stage"><div id="chartTooltip" class="chart-tooltip"></div><svg class="chart-svg" viewBox="0 0 ${chartW} ${chartH}" preserveAspectRatio="xMidYMid meet">${chartVisual}</svg></div>
+          <div class="chart-box">
+            <div class="chart-yaxis">${yLabelsHtml}</div>
+            <div class="chart-plot-col">
+              <div class="chart-stage"><div id="chartTooltip" class="chart-tooltip"></div><svg class="chart-svg" viewBox="0 0 ${chartW} ${chartH}" preserveAspectRatio="none">${chartVisual}</svg>${dotsHtml}</div>
+              <div class="chart-xaxis">${xLabelsHtml}</div>
+            </div>
+          </div>
           <div class="chart-legend"><span><i class="ld" style="background:#ed0b68"></i>Piutang</span><span><i class="ld" style="background:#10b981"></i>Pembayaran</span></div>
         </div>
       </div>
