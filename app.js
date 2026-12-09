@@ -133,8 +133,8 @@ let authUser = null;
 let state = {
   page: "dashboard", clientId: null, clientEditId: null, trxId: null, modal: null,
   editId: null, productEditId: null, detailTab: "detail", dashboardRange: "14",
-  trxFilter: "ALL", clientFilter: "ALL", payFilter: "ALL", dashQuery: "", notifOpen: false,
-  clientPaymentClientId: null, clientPaymentAmount: ""
+  trxFilter: "ALL", clientFilter: "ALL", payFilter: "ALL", dashQuery: "", notifOpen: false, userMenuOpen: false,
+  clientPaymentClientId: null, clientPaymentAmount: "", printTrxId: null
 };
 
 const rupiah = (n) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n || 0);
@@ -204,8 +204,9 @@ function render() {
     ...(session.role === "admin" ? [{ label: "Sistem", items: [["users", "User"]] }] : [])
   ];
   const allNav = groups.flatMap((g) => g.items);
-  const unpaidCount = data.tx.filter((x) => (x.balanceApi ?? balanceTx(x)) > 0).length;
+  const weeklyCount = weeklyNewTx().length;
   const initial = (session.name || "U").trim().charAt(0).toUpperCase();
+  const roleShort = session.role === "admin" ? "ADM" : "USR";
 
   root.innerHTML = `<div class="app">
     <aside class="sidebar">
@@ -227,13 +228,18 @@ function render() {
             <div id="dashSearchPop">${dashSearchPopoverHtml()}</div>
           </div>
           <div style="position:relative">
-            <button type="button" class="theme-btn notif-btn" onclick="state.notifOpen=!state.notifOpen;state.dashQuery='';render()" title="Piutang belum lunas">🔔${unpaidCount ? `<span class="notif-badge">${unpaidCount > 99 ? "99+" : unpaidCount}</span>` : ""}</button>
+            <button type="button" class="theme-btn notif-btn" onclick="state.notifOpen=!state.notifOpen;state.userMenuOpen=false;state.dashQuery='';render()" title="Piutang 7 hari terakhir">🔔${weeklyCount ? `<span class="notif-badge">${weeklyCount > 99 ? "99+" : weeklyCount}</span>` : ""}</button>
             ${notifPopoverHtml()}
           </div>
           <button type="button" id="refreshBtn" class="theme-btn" onclick="loadFromApi()" title="Muat ulang data Supabase" ${apiLoading ? "disabled" : ""}>↻</button>
           ${themeButtonHtml()}
           <button type="button" class="btn primary sm" onclick="openTrxModal()">+ Piutang</button>
-          <button type="button" class="btn ghost sm" onclick="logout()">Keluar</button>
+          <div style="position:relative">
+            <button type="button" class="user-pill" onclick="state.userMenuOpen=!state.userMenuOpen;state.notifOpen=false;render()" title="${esc(session.name)} (${roleShort})">
+              <span class="up-ico">${esc(initial)}</span><span>${roleShort}</span>
+            </button>
+            ${userMenuPopoverHtml()}
+          </div>
         </div>
       </header>
       <section class="content">${pageContent()}</section>
@@ -295,12 +301,32 @@ function dashSearchPopoverHtml() {
     ${tr.map((t) => `<div class="dash-pop-item" onclick="state.dashQuery='';openTrx('${t.id}')"><div><b style="color:var(--brand)">${esc(t.invoice)}</b><div class="muted">${esc(clientById(t.client)?.name || "-")}</div></div><b class="num">${money(t.balanceApi ?? balanceTx(t))}</b></div>`).join("")}
   </div>`;
 }
+function weeklyNewTx() {
+  const d = new Date();
+  d.setDate(d.getDate() - 7);
+  const cutoff = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  return [...data.tx].filter((t) => String(t.date || "").slice(0, 10) >= cutoff).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+}
 function notifPopoverHtml() {
   if (!state.notifOpen) return "";
-  const unpaid = data.tx.filter((t) => (t.balanceApi ?? balanceTx(t)) > 0).sort((a, b) => (b.balanceApi ?? balanceTx(b)) - (a.balanceApi ?? balanceTx(a))).slice(0, 6);
+  const list = weeklyNewTx();
+  const totalWeek = list.reduce((a, t) => a + (t.totalApi ?? totalTx(t)), 0);
   return `<div class="dash-popover">
-    <div style="padding:8px 10px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center"><b>Piutang Belum Lunas</b><button type="button" class="close" style="width:24px;height:24px;font-size:14px" onclick="state.notifOpen=false;render()">×</button></div>
-    ${unpaid.length ? unpaid.map((t) => `<div class="dash-pop-item" onclick="state.notifOpen=false;openTrx('${t.id}')"><div><b style="color:var(--brand)">${esc(t.invoice)}</b><div class="muted">${esc(clientById(t.client)?.name || "-")} · ${fmtDate(t.date)}</div></div><b class="num" style="color:var(--red)">${money(t.balanceApi ?? balanceTx(t))}</b></div>`).join("") : `<div class="empty" style="padding:16px">Semua piutang sudah lunas!</div>`}
+    <div style="padding:8px 10px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center">
+      <div><b>Piutang 7 Hari Terakhir</b><div class="muted">${list.length} transaksi · ${money(totalWeek)}</div></div>
+      <button type="button" class="close" style="width:24px;height:24px;font-size:14px" onclick="state.notifOpen=false;render()">×</button>
+    </div>
+    ${list.length ? list.slice(0, 8).map((t) => `<div class="dash-pop-item" onclick="state.notifOpen=false;openTrx('${t.id}')"><div><b style="color:var(--brand)">${esc(t.invoice)}</b><div class="muted">${esc(clientById(t.client)?.name || "-")} · ${fmtDate(t.date)}</div></div><b class="num">${money(t.totalApi ?? totalTx(t))}</b></div>`).join("") : `<div class="empty" style="padding:16px">Belum ada tambahan piutang 7 hari terakhir.</div>`}
+  </div>`;
+}
+function userMenuPopoverHtml() {
+  if (!state.userMenuOpen) return "";
+  return `<div class="dash-popover" style="width:220px;padding:10px">
+    <div style="padding-bottom:8px;border-bottom:1px solid var(--line);margin-bottom:8px">
+      <b style="display:block;font-size:13px">${esc(session.name)}</b>
+      <span class="muted">${session.role === "admin" ? "Administrator (ADM)" : "User (USR)"}</span>
+    </div>
+    <button type="button" class="btn danger sm" style="width:100%" onclick="logout()">Keluar</button>
   </div>`;
 }
 
@@ -548,7 +574,7 @@ function usersPage() {
  * ========================= */
 function openTrx(id) { state.trxId = id; state.modal = "trx"; render(); }
 function openClient(id) { state.clientId = id; state.page = "clients"; render(); }
-function go(p) { state.page = p; state.clientId = null; state.trxId = null; state.modal = null; state.notifOpen = false; render(); }
+function go(p) { state.page = p; state.clientId = null; state.trxId = null; state.modal = null; state.notifOpen = false; state.userMenuOpen = false; render(); }
 async function logout() { if (sb) { try { await sb.auth.signOut(); } catch (e) { console.error(e); } } authUser = null; session = null; state.page = "dashboard"; state.modal = null; render(); }
 
 function renderLogin() {
@@ -616,7 +642,23 @@ function modalHtml() {
   if (state.modal === "product" || state.modal === "product-edit") return productModal();
   if (state.modal === "user") return userModal();
   if (state.modal === "mobile-more") return mobileMoreModal();
+  if (state.modal === "print") return printPickerModal();
   return "";
+}
+function openPrintModal(id) { state.printTrxId = id; state.modal = "print"; render(); }
+function printPickerModal() {
+  const t = txById(state.printTrxId);
+  return `<div class="modal open" role="dialog" aria-modal="true"><div class="modalbox" style="max-width:520px">
+    <div class="modalhead"><div><b>Pilih Ukuran Cetak Invoice</b><div class="muted">${esc(t?.invoice || "")}</div></div><button type="button" class="close" onclick="state.modal='trx';render()">×</button></div>
+    <div class="modalbody">
+      <div class="print-grid">
+        <button type="button" class="print-opt" onclick="printInvoice('${esc(state.printTrxId)}','a4')"><b>📄 Kertas HVS / Resmi (A4)</b><span>210 × 297 mm · Desain modern Indomedia Pink</span></button>
+        <button type="button" class="print-opt" onclick="printInvoice('${esc(state.printTrxId)}','dotmatrix')"><b>🧾 Continuous Form (Dot Matrix)</b><span>½ A4 / 9.5" × 5.5" · Hemat tinta + TTD</span></button>
+        <button type="button" class="print-opt" onclick="printInvoice('${esc(state.printTrxId)}','thermal80')"><b>🖨 Struk Thermal 80mm</b><span>Printer POS / Kasir standar 80 mm</span></button>
+        <button type="button" class="print-opt" onclick="printInvoice('${esc(state.printTrxId)}','thermal58')"><b>🖨 Struk Thermal 58mm</b><span>Printer POS / Kasir mini 58 mm</span></button>
+      </div>
+    </div>
+  </div></div>`;
 }
 function mobileMoreModal() {
   const items = [["payments", "Pembayaran"], ["products", "Produk / Jasa"], ["accounts", "Rekening"], ...(session.role === "admin" ? [["users", "User"]] : [])];
@@ -637,11 +679,11 @@ function trxModal() {
         <div class="trx-items-desktop"><table class="table"><thead><tr><th>No</th><th>Barang/Jasa</th><th>Spesifikasi</th><th class="right">Qty</th><th class="right">Harga</th><th class="right">Diskon</th><th class="right">Subtotal</th></tr></thead><tbody>${(t.items || []).map((i, n) => `<tr><td>${n + 1}</td><td>${esc(i.name)}</td><td>${esc(i.spec)}</td><td class="right">${i.qty} ${esc(i.unit)}</td><td class="right">${money(i.price)}</td><td class="right">${i.discount || 0}%</td><td class="right"><b>${money(i.qty * i.price * (1 - (i.discount || 0) / 100))}</b></td></tr>`).join("")}</tbody></table></div>
         <div class="trx-items-mobile">${(t.items || []).map((i, n) => `<div class="mobile-data-card"><div class="mobile-data-top"><b>${n + 1}. ${esc(i.name)}</b><b>${money(i.qty * i.price * (1 - (i.discount || 0) / 100))}</b></div><div class="mobile-data-sub">${esc(i.spec || "-")}</div><div class="mobile-data-grid"><div><span>Qty</span><b>${i.qty} ${esc(i.unit)}</b></div><div><span>Harga</span><b>${money(i.price)}</b></div></div></div>`).join("")}</div>
         <div class="summary"><div class="summarybox"><div class="sumline"><span>Total</span><b>${money(totalTx(t))}</b></div><div class="sumline"><span>Sudah dibayar</span><b style="color:var(--green)">${money(paidTx(t.id))}</b></div><div class="sumline total"><span>Sisa</span><span style="color:var(--red)">${money(balanceTx(t))}</span></div></div></div>
-        <div class="actions no-print" style="margin-top:16px"><button type="button" class="btn ghost" onclick="printInvoice('${t.id}')">🖨 Print / PDF</button>${(session.role === "admin" || balanceTx(t) > 0) ? `<button type="button" class="btn primary" onclick="openPayment('${t.id}')">+ Pembayaran</button>` : ""}${session.role === "admin" || t.createdBy === session.id ? `<button type="button" class="btn ghost" onclick="openTrxModal('${t.client}','${t.id}')">Edit</button>` : ""}</div>
+        <div class="actions no-print" style="margin-top:16px"><button type="button" class="btn ghost" onclick="openPrintModal('${t.id}')">🖨 Print / PDF</button>${(session.role === "admin" || balanceTx(t) > 0) ? `<button type="button" class="btn primary" onclick="openPayment('${t.id}')">+ Pembayaran</button>` : ""}${session.role === "admin" || t.createdBy === session.id ? `<button type="button" class="btn ghost" onclick="openTrxModal('${t.client}','${t.id}')">Edit</button>` : ""}</div>
       ` : `
         <div>${ps.length ? ps.map((p) => `<div style="padding:12px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;display:flex;justify-content:space-between;gap:10px"><div><b>${esc(p.type || "Pembayaran")}</b><div class="muted">${esc(p.method)} · ${fmtDate(p.date)}${p.note ? ` · ${esc(p.note)}` : ""}</div>${p.proof ? `<button type="button" class="btn ghost sm" style="margin-top:6px" onclick="viewProof('${esc(p.proof)}')">📷 Lihat bukti</button>` : (p.method === "Transfer" ? `<button type="button" class="btn ghost sm" style="margin-top:6px" onclick="uploadProof('${p.id}','${p.trx}')">📎 Upload bukti</button>` : "")}</div><b class="num" style="color:var(--green);white-space:nowrap">${money(p.amount)}</b></div>`).join("") : `<div class="empty">Belum ada pembayaran.</div>`}</div>
         <div class="summary"><div class="summarybox"><div class="sumline total"><span>Total dibayar</span><span style="color:var(--green)">${money(paidTx(t.id))}</span></div></div></div>
-        <div class="actions no-print" style="margin-top:16px"><button type="button" class="btn ghost" onclick="printInvoice('${t.id}')">🖨 Print / PDF</button>${balanceTx(t) > 0 ? `<button type="button" class="btn primary" onclick="openPayment('${t.id}')">+ Pembayaran</button>` : ""}</div>
+        <div class="actions no-print" style="margin-top:16px"><button type="button" class="btn ghost" onclick="openPrintModal('${t.id}')">🖨 Print / PDF</button>${balanceTx(t) > 0 ? `<button type="button" class="btn primary" onclick="openPayment('${t.id}')">+ Pembayaran</button>` : ""}</div>
       `}
     </div>
   </div></div>`;
@@ -848,11 +890,23 @@ async function saveUser() {
   finally { if (btn) { btn.disabled = false; btn.textContent = "Buat User"; } }
 }
 
-function printInvoice(id) {
-  const t = txById(id), c = clientById(t.client), acc = data.accounts.find((a) => a.id === t.account), paid = paidTx(id);
+function printInvoice(id, format = "a4") {
+  const t = txById(id), c = clientById(t.client), acc = data.accounts.find((a) => a.id === t.account), paid = paidTx(id), tot = totalTx(t), bal = balanceTx(t), st = statusTx(t);
   const w = window.open("", "_blank"); if (!w) return;
-  const items = (t.items || []).map((i, n) => `<tr><td>${n + 1}</td><td><b>${esc(i.name)}</b></td><td>${esc(i.spec || "-")}</td><td class="r">${i.qty} ${esc(i.unit)}</td><td class="r">${money(i.price)}</td><td class="r">${i.discount || 0}%</td><td class="r"><b>${money(i.qty * i.price * (1 - (i.discount || 0) / 100))}</b></td></tr>`).join("");
-  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(t.invoice)}</title><style>*{box-sizing:border-box}body{margin:0;background:#eef1f6;font-family:Arial,Helvetica,sans-serif;color:#111}.page{width:210mm;min-height:297mm;margin:0 auto;background:#fff}.invoice{background:#fff;padding:34px 38px;min-height:297mm}.invoicehead{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #182033;padding-bottom:17px}.invoice-logo{width:76px;height:76px;object-fit:contain;margin-right:13px}.invoice-brand{display:flex;align-items:center}.invoice h2{margin:0 0 3px;font-size:25px}.muted{color:#687286;font-size:10px}.brand-sub{font-size:10px;color:#687286;letter-spacing:1.6px;text-transform:uppercase}.invoice-meta{text-align:right}.invoice-meta .label{font-size:10px;color:#7a8498;letter-spacing:1.3px}.invoice-meta .no{font-size:15px;font-weight:800;margin-top:3px}.invoice-meta .date{font-size:11px;color:#657084;margin-top:2px}.invoice-info{display:flex;justify-content:space-between;gap:24px;margin-top:20px}.invoice-info .to{font-size:12px;line-height:1.45}.invoice-info .to-label{font-size:10px;font-weight:800;color:#7a8498;text-transform:uppercase;letter-spacing:1px;margin-bottom:3px}.invoice table{width:100%;border-collapse:collapse;margin-top:22px;font-size:11px}.invoice thead th{padding:9px 8px;background:#f7f8fb;border-top:1px solid #e2e6ee;border-bottom:1px solid #dfe4ed;color:#5e687c;font-size:10px;text-transform:uppercase}.invoice th,.invoice td{padding:10px 8px;border-bottom:1px solid #e8ebf1;text-align:left}.r{text-align:right!important}.invoice .totals{margin-left:auto;width:285px;margin-top:18px}.line{display:flex;justify-content:space-between;padding:5px 0;font-size:11px;color:#555f72}.line b{color:#111}.line.total{margin-top:4px;padding:10px 0;border-top:2px solid #182033;font-size:14px;font-weight:800;color:#111}.bank{margin-top:30px;padding:14px 16px;border:1px solid #e0e4eb;border-left:4px solid #ed0b68;border-radius:9px;background:#fbfcfe;font-size:11px;line-height:1.5}.bank-title{font-weight:800;color:#182033;margin-bottom:3px}.footer-note{margin-top:22px;padding-top:12px;border-top:1px solid #e8ebf1;font-size:9px;color:#8a93a5;display:flex;justify-content:space-between}@page{size:A4;margin:0}@media print{body{background:#fff}}</style></head><body><div class="page"><div class="invoice"><div class="invoicehead"><div class="invoice-brand"><img class="invoice-logo" src="${location.origin}/assets/logo.webp" alt="Logo INDOMEDIA" width="76" height="76"><div><h2>INDOMEDIA</h2><div class="brand-sub">PERCETAKAN</div></div></div><div class="invoice-meta"><div class="label">INVOICE</div><div class="no">${esc(t.invoice)}</div><div class="date">${fmtDate(t.date)}</div></div></div><div class="invoice-info"><div class="to"><div class="to-label">Kepada</div><b>${esc(c?.name || "-")}</b><br><span class="muted">${esc(c?.address || "")}</span></div><div class="to" style="text-align:right"><div class="to-label">Status</div><b>${esc(statusTx(t))}</b></div></div><table><thead><tr><th style="width:34px">No</th><th>Barang/Jasa</th><th>Spesifikasi</th><th class="r">Qty</th><th class="r">Harga</th><th class="r">Diskon</th><th class="r">Subtotal</th></tr></thead><tbody>${items}</tbody></table><div class="totals"><div class="line"><span>Total</span><b>${money(totalTx(t))}</b></div><div class="line"><span>Dibayar</span><b>${money(paid)}</b></div><div class="line total"><span>Sisa</span><b>${money(balanceTx(t))}</b></div><div class="line"><span>Dicetak oleh</span><span>${esc(session?.name || "-")}</span></div></div>${acc ? `<div class="bank"><div class="bank-title">Pembayaran Transfer</div>${esc(acc.bank)} - ${esc(acc.number)}<br>a.n. ${esc(acc.owner)}</div>` : ""}<div class="footer-note"><span>Terima kasih atas kepercayaan Anda.</span><span>INDOMEDIA PIUTANG</span></div></div></div><script>window.onload=()=>window.print()<\/script></body></html>`);
+  let html = "";
+  if (format === "thermal80" || format === "thermal58") {
+    const mm = format === "thermal58" ? "58mm" : "80mm";
+    const rows = (t.items || []).map((i) => `<div class="it"><div><b>${esc(i.name)}</b>${i.spec ? ` <small>(${esc(i.spec)})</small>` : ""}</div><div class="row"><span>${i.qty} ${esc(i.unit)} × ${money(i.price)}${i.discount ? ` -${i.discount}%` : ""}</span><b>${money(i.qty * i.price * (1 - (i.discount || 0) / 100))}</b></div></div>`).join("");
+    html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(t.invoice)}</title><style>*{box-sizing:border-box}body{margin:0;background:#f4f4f5;font-family:"Inter",Arial,sans-serif;color:#111;font-variant-numeric:tabular-nums}.ticket{width:${mm};margin:8px auto;background:#fff;padding:10px 9px;font-size:11px;line-height:1.4}.ctr{text-align:center}.ctr img{width:38px;height:38px;object-fit:contain;margin-bottom:3px}.dash{border-top:1px dashed #999;margin:8px 0}.row{display:flex;justify-content:space-between;gap:6px}.it{margin-bottom:6px}.tot{font-size:13px;font-weight:800}@page{size:${mm} auto;margin:2mm}@media print{body{background:#fff}.ticket{margin:0;width:100%}}</style></head><body><div class="ticket"><div class="ctr"><img src="${location.origin}/assets/logo.webp" alt="Logo"><div style="font-weight:800;font-size:13px">INDOMEDIA</div><div style="font-size:9px;letter-spacing:1.4px;color:#ed0b68;font-weight:700">PERCETAKAN</div></div><div class="dash"></div><div class="row"><span>No</span><b>${esc(t.invoice)}</b></div><div class="row"><span>Tgl</span><span>${fmtDate(t.date)}</span></div><div class="row"><span>Client</span><b>${esc(c?.name || "-")}</b></div><div class="row"><span>Status</span><b>${esc(st)}</b></div><div class="dash"></div>${rows}<div class="dash"></div><div class="row"><span>Total</span><b>${money(tot)}</b></div><div class="row"><span>Dibayar</span><span>${money(paid)}</span></div><div class="row tot"><span>Sisa</span><span>${money(bal)}</span></div>${acc ? `<div class="dash"></div><div class="ctr" style="font-size:10px"><b>Transfer ${esc(acc.bank)}</b><br>${esc(acc.number)} a.n. ${esc(acc.owner)}</div>` : ""}<div class="dash"></div><div class="ctr" style="font-size:9px;color:#666">Terima kasih · ${esc(session?.name || "-")}</div></div><script>window.onload=()=>window.print()<\/script></body></html>`;
+  } else if (format === "dotmatrix") {
+    const rows = (t.items || []).map((i, n) => `<tr><td>${n + 1}</td><td>${esc(i.name)}</td><td>${esc(i.spec || "-")}</td><td class="r">${i.qty} ${esc(i.unit)}</td><td class="r">${money(i.price)}</td><td class="r">${i.discount || 0}%</td><td class="r">${money(i.qty * i.price * (1 - (i.discount || 0) / 100))}</td></tr>`).join("");
+    html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(t.invoice)}</title><style>*{box-sizing:border-box}body{margin:0;font-family:"Courier New",Courier,monospace;color:#000;font-size:11.5px;background:#fff}.nota{width:210mm;min-height:140mm;margin:0 auto;padding:12mm 14mm}.head{display:flex;justify-content:space-between;border-bottom:1.5px solid #000;padding-bottom:8px;margin-bottom:10px}.meta{display:flex;justify-content:space-between;margin-bottom:10px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #000;padding:5px 7px;text-align:left}.r{text-align:right}.bot{display:flex;justify-content:space-between;align-items:flex-end;margin-top:14px}.sigs{display:flex;gap:42px;text-align:center}.sig-box{width:120px;border-top:1px solid #000;padding-top:4px;margin-top:38px;font-size:10.5px}.tots{width:240px}.tots .row{display:flex;justify-content:space-between;padding:3px 0}.tots .grand{border-top:1.5px solid #000;font-weight:700;padding-top:5px;margin-top:3px}@page{size:210mm 148mm;margin:0}</style></head><body><div class="nota"><div class="head"><div><b style="font-size:15px">INDOMEDIA PERCETAKAN</b><br>Nota Piutang / Tagihan</div><div style="text-align:right"><b>${esc(t.invoice)}</b><br>${fmtDate(t.date)} · ${esc(st)}</div></div><div class="meta"><div>Kepada: <b>${esc(c?.name || "-")}</b> (${esc(c?.address || "-")})</div><div>${acc ? `Transfer: ${esc(acc.bank)} ${esc(acc.number)} a.n. ${esc(acc.owner)}` : ""}</div></div><table><thead><tr><th>No</th><th>Barang / Jasa</th><th>Spesifikasi</th><th class="r">Qty</th><th class="r">Harga</th><th class="r">Disk</th><th class="r">Subtotal</th></tr></thead><tbody>${rows}</tbody></table><div class="bot"><div class="sigs"><div><div class="sig-box">Penerima</div></div><div><div class="sig-box">Hormat Kami</div></div></div><div class="tots"><div class="row"><span>Total</span><b>${money(tot)}</b></div><div class="row"><span>Dibayar</span><span>${money(paid)}</span></div><div class="row grand"><span>Sisa</span><span>${money(bal)}</span></div></div></div></div><script>window.onload=()=>window.print()<\/script></body></html>`;
+  } else {
+    const items = (t.items || []).map((i, n) => `<tr><td>${n + 1}</td><td><b>${esc(i.name)}</b></td><td>${esc(i.spec || "-")}</td><td class="r">${i.qty} ${esc(i.unit)}</td><td class="r">${money(i.price)}</td><td class="r">${i.discount || 0}%</td><td class="r"><b>${money(i.qty * i.price * (1 - (i.discount || 0) / 100))}</b></td></tr>`).join("");
+    const stCls = st === "LUNAS" ? "g" : st === "BELUM BAYAR" ? "r" : "o";
+    html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(t.invoice)}</title><style>*{box-sizing:border-box}body{margin:0;background:#f4f6f9;font-family:"Inter",Arial,sans-serif;color:#0f172a;font-variant-numeric:tabular-nums}.page{width:210mm;min-height:297mm;margin:0 auto;background:#fff}.invoice{padding:32px 36px;min-height:297mm;display:flex;flex-direction:column}.hero{background:linear-gradient(135deg,#2d0718,#5c0c30);color:#fff;border-radius:14px;padding:20px 24px;display:flex;justify-content:space-between;align-items:center}.hero-brand{display:flex;align-items:center;gap:12px}.hero-brand img{width:54px;height:54px;border-radius:10px;background:#fff;padding:4px;object-fit:contain}.hero h2{margin:0;font-size:21px;letter-spacing:-.3px}.hero small{font-size:10px;letter-spacing:1.8px;color:#ff85b8;font-weight:700}.meta{text-align:right}.meta .no{font-size:16px;font-weight:700;margin-top:3px}.info{display:flex;justify-content:space-between;gap:20px;margin-top:20px;padding:14px 16px;border:1px solid #e5e9f0;border-radius:12px;background:#f8fafc}.pill{display:inline-block;padding:3px 10px;border-radius:99px;font-size:10px;font-weight:700}.pill.g{background:#ecfdf5;color:#10b981}.pill.o{background:#fffbeb;color:#f59e0b}.pill.r{background:#fef2f2;color:#ef4444}table{width:100%;border-collapse:collapse;margin-top:20px;font-size:11.5px}thead th{padding:10px 8px;background:#f8fafc;border-bottom:1.5px solid #e5e9f0;color:#64748b;font-size:10px;text-transform:uppercase;text-align:left}td{padding:10px 8px;border-bottom:1px solid #e5e9f0}.r{text-align:right!important}.totals{margin-left:auto;width:280px;margin-top:18px;border:1px solid #e5e9f0;border-radius:12px;padding:12px 16px}.line{display:flex;justify-content:space-between;padding:4px 0;font-size:12px;color:#64748b}.line b{color:#0f172a}.line.total{border-top:1.5px solid #0f172a;margin-top:6px;padding-top:8px;font-size:15px;font-weight:700;color:#ed0b68}.bank{margin-top:20px;padding:14px 16px;border:1px solid #f7c6d8;border-left:4px solid #ed0b68;border-radius:12px;background:#fff1f6;font-size:11.5px}.foot{margin-top:auto;padding-top:14px;border-top:1px solid #e5e9f0;font-size:10px;color:#64748b;display:flex;justify-content:space-between}@page{size:A4;margin:0}@media print{body{background:#fff}}</style></head><body><div class="page"><div class="invoice"><div class="hero"><div class="hero-brand"><img src="${location.origin}/assets/logo.webp" alt="Logo"><div><h2>INDOMEDIA</h2><small>PERCETAKAN · INVOICE RESMI</small></div></div><div class="meta"><div style="font-size:10px;opacity:.75">NO. INVOICE</div><div class="no">${esc(t.invoice)}</div><div style="font-size:11px;opacity:.85">${fmtDate(t.date)}</div></div></div><div class="info"><div><div style="font-size:10px;color:#64748b;font-weight:700;text-transform:uppercase">Tagihan Kepada</div><b style="font-size:14px">${esc(c?.name || "-")}</b><div style="font-size:11.5px;color:#64748b;margin-top:2px">${esc(c?.address || "-")}</div></div><div style="text-align:right"><div style="font-size:10px;color:#64748b;font-weight:700;text-transform:uppercase;margin-bottom:4px">Status Pembayaran</div><span class="pill ${stCls}">${esc(st)}</span></div></div><table><thead><tr><th style="width:32px">No</th><th>Barang / Jasa</th><th>Spesifikasi</th><th class="r">Qty</th><th class="r">Harga</th><th class="r">Diskon</th><th class="r">Subtotal</th></tr></thead><tbody>${items}</tbody></table><div class="totals"><div class="line"><span>Total</span><b>${money(tot)}</b></div><div class="line"><span>Sudah Dibayar</span><b>${money(paid)}</b></div><div class="line total"><span>Sisa Piutang</span><span>${money(bal)}</span></div></div>${acc ? `<div class="bank"><b style="color:#0f172a">Pembayaran Transfer</b><br>${esc(acc.bank)} · <b>${esc(acc.number)}</b> a.n. ${esc(acc.owner)}</div>` : ""}<div class="foot"><span>Terima kasih atas kepercayaan Anda.</span><span>Dicetak oleh ${esc(session?.name || "-")} · INDOMEDIA PIUTANG</span></div></div></div><script>window.onload=()=>window.print()<\/script></body></html>`;
+  }
+  w.document.write(html);
   w.document.close();
 }
 
