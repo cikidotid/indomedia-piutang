@@ -238,7 +238,13 @@ function render() {
       </header>
       <section class="content">${pageContent()}</section>
     </main>
-    <nav class="mobilebar" aria-label="Menu Mobile">${allNav.map((n) => `<button type="button" class="${state.page === n[0] ? "active" : ""}" onclick="go('${n[0]}')">${navIcon(n[0])}<span>${n[1]}</span></button>`).join("")}</nav>
+    <nav class="mobilebar" aria-label="Menu Mobile">
+      <button type="button" class="${state.page === "dashboard" ? "active" : ""}" onclick="go('dashboard')">${navIcon("dashboard")}<span>Dashboard</span></button>
+      <button type="button" class="${state.page === "clients" ? "active" : ""}" onclick="go('clients')">${navIcon("clients")}<span>Client</span></button>
+      <button type="button" class="dock-center" aria-label="Buat Piutang" title="Buat Piutang" onclick="openTrxModal()">+</button>
+      <button type="button" class="${state.page === "transactions" ? "active" : ""}" onclick="go('transactions')">${navIcon("transactions")}<span>Transaksi</span></button>
+      <button type="button" class="${["payments", "products", "accounts", "users"].includes(state.page) ? "active" : ""}" onclick="state.modal='mobile-more';render()">${navIcon("products")}<span>Menu</span></button>
+    </nav>
   </div>${modalHtml()}`;
 }
 
@@ -609,7 +615,15 @@ function modalHtml() {
   if (state.modal === "account") return accountModal();
   if (state.modal === "product" || state.modal === "product-edit") return productModal();
   if (state.modal === "user") return userModal();
+  if (state.modal === "mobile-more") return mobileMoreModal();
   return "";
+}
+function mobileMoreModal() {
+  const items = [["payments", "Pembayaran"], ["products", "Produk / Jasa"], ["accounts", "Rekening"], ...(session.role === "admin" ? [["users", "User"]] : [])];
+  return `<div class="modal open" role="dialog" aria-modal="true"><div class="modalbox" style="max-width:420px">
+    <div class="modalhead"><b>Menu Lainnya</b><button type="button" class="close" onclick="closeModal()">×</button></div>
+    <div class="modalbody"><div class="mobile-more-grid">${items.map(([k, l]) => `<button type="button" class="mobile-more-item ${state.page === k ? "active" : ""}" onclick="go('${k}')">${navIcon(k)}<span>${l}</span></button>`).join("")}</div></div>
+  </div></div>`;
 }
 
 function trxModal() {

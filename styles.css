@@ -450,22 +450,47 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   .sidebar { display: none; }
   .main { margin-left: 0; }
   .mobile-brand { display: flex; align-items: center; gap: 8px; }
-  .topbar { padding: 10px 14px; }
+  .topbar { padding: 10px 14px; min-height: 60px; }
   .topbar-title { display: none; }
   .top-search-wrap { display: none; }
-  .content { padding: 16px 14px 82px; }
+  .topbar-right .btn.primary.sm { display: none; }
+  .content { padding: 14px 14px 96px; }
   .mobilebar {
-    display: flex; position: fixed; bottom: 0; left: 0; right: 0;
-    background: var(--topbar-bg); backdrop-filter: blur(14px);
-    border-top: 1px solid var(--line); height: 62px; padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
-    z-index: 30; justify-content: space-around; overflow-x: auto;
+    display: grid; grid-template-columns: 1fr 1fr auto 1fr 1fr; align-items: center; gap: 4px;
+    position: fixed; left: 12px; right: 12px; bottom: calc(10px + env(safe-area-inset-bottom));
+    background: rgba(255, 255, 255, 0.72);
+    backdrop-filter: blur(20px) saturate(180%);
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    border: 1px solid rgba(255, 255, 255, 0.55);
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
+    border-radius: 22px;
+    height: 64px; padding: 6px 8px; z-index: 35;
+  }
+  html[data-theme="dark"] .mobilebar {
+    background: rgba(20, 20, 28, 0.74);
+    border-color: rgba(255, 255, 255, 0.12);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
   }
   .mobilebar button {
-    border: 0; background: none; color: var(--muted); font-size: 10px; font-weight: 500;
-    min-width: 58px; flex: 1 1 58px; padding: 5px 2px; border-radius: 9px;
+    border: 0; background: none; color: var(--muted); font-size: 10.5px; font-weight: 500;
+    padding: 6px 2px; border-radius: 14px; height: 50px;
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
   }
   .mobilebar button.active { color: var(--brand); background: var(--brand-soft); font-weight: 600; }
+  .mobilebar button.dock-center {
+    width: 54px; height: 54px; margin-top: -22px; border-radius: 18px;
+    background: linear-gradient(135deg, #ff3385 0%, #ed0b68 100%);
+    color: #fff; font-size: 24px; font-weight: 700; line-height: 1;
+    box-shadow: 0 10px 24px rgba(237, 11, 104, 0.42);
+    border: 3px solid var(--surface);
+  }
+  .mobile-more-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .mobile-more-item {
+    border: 1px solid var(--line); background: var(--surface-2); border-radius: 14px;
+    padding: 14px 12px; display: flex; align-items: center; gap: 10px;
+    font-size: 13px; font-weight: 600; color: var(--ink); text-align: left;
+  }
+  .mobile-more-item.active { border-color: var(--brand); background: var(--brand-soft); color: var(--brand); }
   .formgrid, .mini-grid { grid-template-columns: 1fr; }
   .itemrow { grid-template-columns: 1fr 1fr; }
   .itemrow .isubtotal, .itemrow .remove { grid-column: 1 / -1; }
@@ -474,8 +499,18 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   .search input { width: 100%; }
 }
 @media (max-width: 650px) {
-  .fiscalis-kpis { grid-template-columns: 1fr; }
-  .seg-metrics { grid-template-columns: 1fr; }
+  .fiscalis-kpis { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .fkpi { min-height: 118px; padding: 13px; border-radius: 14px; }
+  .fkpi-top { flex-direction: column; align-items: flex-start; gap: 8px; }
+  .fkpi-icon { width: 34px; height: 34px; border-radius: 10px; flex-basis: 34px; }
+  .fkpi-value { font-size: 16px; }
+  .fkpi-foot { margin-top: 8px; padding-top: 7px; font-size: 10.5px; }
+  .seg-metrics { grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .seg-metric .val { font-size: 13.5px; }
+  .toolbar { gap: 10px; }
+  .toolbar .actions { width: 100%; }
+  .toolbar .actions .btn.primary { flex-shrink: 0; }
+  .atm-grid, .product-grid { grid-template-columns: 1fr; }
   .theme-btn .mode-label { display: none; }
   .table-mobile-hidden { display: none !important; }
   .mobile-list { display: grid !important; gap: 8px; }
