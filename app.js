@@ -160,10 +160,38 @@ function clientAvatarHtml(c) { return `<span class="history-avatar">${esc(client
 /* =========================
  * THEME
  * ========================= */
+function uiIcon(name) {
+  const paths = {
+    bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
+    moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    collapse: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 10l-2 2 2 2"/>',
+    expand: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M13 10l2 2-2 2"/>',
+    printer: '<path d="M6 9V3h12v6"/><rect x="4" y="9" width="16" height="8" rx="2"/><path d="M6 14h12v7H6z"/>',
+    eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
+    eyeOff: '<path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a13 13 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.5 13.5 0 0 0 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.39-1.61"/><path d="m2 2 20 20"/>',
+    image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="9" r="1.5"/><path d="m21 15-5-5L5 20"/>',
+    upload: '<path d="M12 15V3M7 8l5-5 5 5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>'
+  };
+  return `<svg class="uiico" viewBox="0 0 24 24" aria-hidden="true">${paths[name] || ""}</svg>`;
+}
+function isSidebarCollapsed() { return document.documentElement.getAttribute("data-sidebar") === "collapsed"; }
+function toggleSidebar() {
+  const next = isSidebarCollapsed() ? "expanded" : "collapsed";
+  document.documentElement.setAttribute("data-sidebar", next);
+  try { localStorage.setItem("indomedia_sidebar", next); } catch (e) {}
+  const btn = document.getElementById("sidebarToggleBtn");
+  if (btn) {
+    btn.innerHTML = uiIcon(next === "collapsed" ? "expand" : "collapse");
+    btn.setAttribute("aria-label", next === "collapsed" ? "Perbesar sidebar" : "Perkecil sidebar");
+  }
+}
 function getTheme() { return document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light"; }
 function toggleTheme() { const next = getTheme() === "dark" ? "light" : "dark"; document.documentElement.setAttribute("data-theme", next); try { localStorage.setItem("indomedia_theme", next); } catch (e) {} updateThemeButton(); }
-function themeButtonHtml() { const dark = getTheme() === "dark"; return `<button type="button" class="theme-btn" id="themeBtn" onclick="toggleTheme()" aria-label="${dark ? "Ganti ke mode terang" : "Ganti ke mode gelap"}" title="Ganti tema Light / Dark">${dark ? "☀️" : "🌙"} <span class="mode-label">${dark ? "Light" : "Dark"}</span></button>`; }
-function updateThemeButton() { const dark = getTheme() === "dark", tb = document.getElementById("themeBtn"); if (tb) { tb.setAttribute("aria-label", dark ? "Ganti ke mode terang" : "Ganti ke mode gelap"); tb.innerHTML = `${dark ? "☀️" : "🌙"} <span class="mode-label">${dark ? "Light" : "Dark"}</span>`; } }
+function themeButtonHtml() { const dark = getTheme() === "dark"; return `<button type="button" class="theme-btn" id="themeBtn" onclick="toggleTheme()" aria-label="${dark ? "Ganti ke mode terang" : "Ganti ke mode gelap"}" title="Ganti tema Light / Dark">${uiIcon(dark ? "sun" : "moon")}<span class="mode-label">${dark ? "Light" : "Dark"}</span></button>`; }
+function updateThemeButton() { const dark = getTheme() === "dark", tb = document.getElementById("themeBtn"); if (tb) { tb.setAttribute("aria-label", dark ? "Ganti ke mode terang" : "Ganti ke mode gelap"); tb.innerHTML = `${uiIcon(dark ? "sun" : "moon")}<span class="mode-label">${dark ? "Light" : "Dark"}</span>`; } }
 
 /* =========================
  * ICONS & ILLUSTRATIONS
@@ -216,11 +244,14 @@ function render() {
 
   root.innerHTML = `<div class="app">
     <aside class="sidebar">
-      <div class="brand"><div class="brandmark"><img src="assets/logo.webp" alt="INDOMEDIA" width="36" height="36"></div><div><strong>INDOMEDIA</strong><small>PIUTANG</small></div></div>
-      ${groups.map((g) => `<div class="nav-group-label">${g.label}</div><nav class="nav">${g.items.map((n) => `<button type="button" class="${state.page === n[0] ? "active" : ""}" onclick="go('${n[0]}')">${navIcon(n[0])}<span>${n[1]}</span></button>`).join("")}</nav>`).join("")}
+      <div class="sidebar-head">
+        <div class="brand"><div class="brandmark"><img src="assets/logo.webp" alt="INDOMEDIA" width="36" height="36"></div><div><strong>INDOMEDIA</strong><small>PIUTANG</small></div></div>
+        <button type="button" id="sidebarToggleBtn" class="sidebar-toggle" onclick="toggleSidebar()" aria-label="${isSidebarCollapsed() ? "Perbesar sidebar" : "Perkecil sidebar"}" title="Perkecil / Perbesar Menu">${uiIcon(isSidebarCollapsed() ? "expand" : "collapse")}</button>
+      </div>
+      ${groups.map((g) => `<div class="nav-group-label">${g.label}</div><nav class="nav">${g.items.map((n) => `<button type="button" class="${state.page === n[0] ? "active" : ""}" title="${n[1]}" onclick="go('${n[0]}')">${navIcon(n[0])}<span>${n[1]}</span></button>`).join("")}</nav>`).join("")}
       <div class="sidebar-promo">
         <div class="sp-user"><div class="avatar">${esc(initial)}</div><div style="min-width:0"><b class="ellipsis" style="display:block;font-size:12.5px">${esc(session.name)}</b><div style="font-size:11px;opacity:.75">${session.role === "admin" ? "Administrator" : "User"}</div></div></div>
-        <button type="button" class="sp-btn" onclick="openTrxModal()">+ Buat Piutang Baru</button>
+        <button type="button" class="sp-btn" title="Buat Piutang Baru" onclick="openTrxModal()">${uiIcon("plus")}<span>Buat Piutang Baru</span></button>
       </div>
     </aside>
     <main class="main">
@@ -229,16 +260,16 @@ function render() {
         <div class="topbar-title"><h1>${pageTitle()}</h1><p>${pageSubtitle()}</p></div>
         <div class="topbar-right">
           <div class="top-search-wrap">
-            <span class="top-search-ico">⌕</span>
+            <span class="top-search-ico">${uiIcon("search")}</span>
             <input class="top-search-input" value="${esc(state.dashQuery)}" placeholder="Cari client / invoice..." oninput="state.dashQuery=this.value;state.notifOpen=false;document.getElementById('dashSearchPop').innerHTML=dashSearchPopoverHtml()">
             <div id="dashSearchPop">${dashSearchPopoverHtml()}</div>
           </div>
           <div style="position:relative">
-            <button type="button" class="theme-btn notif-btn" onclick="state.notifOpen=!state.notifOpen;state.userMenuOpen=false;state.dashQuery='';render()" aria-label="Notifikasi piutang 7 hari terakhir" title="Piutang 7 hari terakhir">🔔${weeklyCount ? `<span class="notif-badge">${weeklyCount > 99 ? "99+" : weeklyCount}</span>` : ""}</button>
+            <button type="button" class="theme-btn notif-btn" onclick="state.notifOpen=!state.notifOpen;state.userMenuOpen=false;state.dashQuery='';render()" aria-label="Notifikasi piutang 7 hari terakhir" title="Piutang 7 hari terakhir">${uiIcon("bell")}${weeklyCount ? `<span class="notif-badge">${weeklyCount > 99 ? "99+" : weeklyCount}</span>` : ""}</button>
             ${notifPopoverHtml()}
           </div>
           ${themeButtonHtml()}
-          <button type="button" class="btn primary sm" onclick="openTrxModal()">+ Piutang</button>
+          <button type="button" class="btn primary sm" onclick="openTrxModal()">${uiIcon("plus")}<span>Piutang</span></button>
           <div style="position:relative">
             <button type="button" class="user-pill" onclick="state.userMenuOpen=!state.userMenuOpen;state.notifOpen=false;render()" aria-label="Menu pengguna ${esc(session.name)}" title="${esc(session.name)} (${roleShort})">
               <span class="up-ico" aria-hidden="true">${esc(initial)}</span><span>${roleShort}</span>
@@ -478,7 +509,7 @@ function dashboard() {
 function clientsPage() {
   if (state.clientId) return clientDetail(state.clientId);
   const q = (document.getElementById("clientSearch")?.value || "").toLowerCase();
-  return `<div class="toolbar"><div class="filter-pills">${[["ALL", "Semua Client"], ["UNPAID", "Ada Piutang"], ["LUNAS", "Lunas"]].map(([k, l]) => `<button type="button" class="pill-btn ${state.clientFilter === k ? "active" : ""}" onclick="state.clientFilter='${k}';render()">${l}</button>`).join("")}</div><div class="actions"><div class="search"><span class="sico">⌕</span><input id="clientSearch" value="${esc(q)}" oninput="filterClients()" placeholder="Cari client / PIC / HP..."></div><button type="button" class="btn primary" onclick="openClientModal()">+ Tambah Client</button></div></div>
+  return `<div class="toolbar"><div class="filter-pills">${[["ALL", "Semua Client"], ["UNPAID", "Ada Piutang"], ["LUNAS", "Lunas"]].map(([k, l]) => `<button type="button" class="pill-btn ${state.clientFilter === k ? "active" : ""}" onclick="state.clientFilter='${k}';render()">${l}</button>`).join("")}</div><div class="actions"><div class="search"><span class="sico">${uiIcon("search")}</span><input id="clientSearch" value="${esc(q)}" oninput="filterClients()" placeholder="Cari client / PIC / HP..."></div><button type="button" class="btn primary" onclick="openClientModal()">+ Tambah Client</button></div></div>
   <div class="card"><div class="cardbody" id="clientTable">${clientRows(filterClientsList(q))}</div></div>`;
 }
 function filterClientsList(q) {
@@ -524,7 +555,7 @@ function filterTxList(q) {
   });
 }
 function transactionsPage() {
-  return `<div class="toolbar"><div class="filter-pills">${[["ALL", "Semua"], ["BELUM", "Belum Bayar"], ["SEBAGIAN", "Sebagian"], ["LUNAS", "Lunas"]].map(([k, l]) => `<button type="button" class="pill-btn ${state.trxFilter === k ? "active" : ""}" onclick="state.trxFilter='${k}';render()">${l}</button>`).join("")}</div><div class="actions"><div class="search"><span class="sico">⌕</span><input id="trxSearch" oninput="filterTx()" placeholder="Cari invoice / client..."></div><button type="button" class="btn primary" onclick="openTrxModal()">+ Buat Piutang</button></div></div>
+  return `<div class="toolbar"><div class="filter-pills">${[["ALL", "Semua"], ["BELUM", "Belum Bayar"], ["SEBAGIAN", "Sebagian"], ["LUNAS", "Lunas"]].map(([k, l]) => `<button type="button" class="pill-btn ${state.trxFilter === k ? "active" : ""}" onclick="state.trxFilter='${k}';render()">${l}</button>`).join("")}</div><div class="actions"><div class="search"><span class="sico">${uiIcon("search")}</span><input id="trxSearch" oninput="filterTx()" placeholder="Cari invoice / client..."></div><button type="button" class="btn primary" onclick="openTrxModal()">+ Buat Piutang</button></div></div>
   <div class="card"><div class="cardbody" id="trxTable">${txListHtml(filterTxList(""))}</div></div>`;
 }
 function txListHtml(arr) {
@@ -537,7 +568,7 @@ function filterTx() { const q = (document.getElementById("trxSearch")?.value || 
 
 function paymentsPage() {
   const ps = [...data.payments].sort((a, b) => b.date.localeCompare(a.date)).filter((p) => state.payFilter === "ALL" || p.method === state.payFilter);
-  const desktop = ps.length ? `<div class="table-mobile-hidden"><table class="table"><thead><tr><th>Tanggal</th><th>Transaksi</th><th>Client</th><th>Jenis</th><th>Metode</th><th class="right">Nominal</th><th>Bukti</th><th>Input</th></tr></thead><tbody>${ps.map((p) => { const t = txById(p.trx), c = clientById(t?.client); return `<tr><td>${fmtDate(p.date)}</td><td><button type="button" style="border:0;background:none;color:var(--brand);font-weight:600;padding:0" onclick="openTrx('${p.trx}')">${esc(t?.invoice || p.trx)}</button></td><td><div style="display:flex;align-items:center;gap:8px">${clientAvatarHtml(c)}<span>${esc(c?.name || "-")}</span></div></td><td><b>${esc(p.type || "Pembayaran")}</b></td><td>${esc(p.method)}</td><td class="right"><b>${money(p.amount)}</b></td><td>${p.proof ? `<button type="button" class="btn ghost sm" onclick="viewProof('${esc(p.proof)}')">📷 Lihat</button>` : "-"}</td><td>${esc(userDisplayName(p.by))}</td></tr>`; }).join("")}</tbody></table></div>` : `<div class="empty">Belum ada pembayaran.</div>`;
+  const desktop = ps.length ? `<div class="table-mobile-hidden"><table class="table"><thead><tr><th>Tanggal</th><th>Transaksi</th><th>Client</th><th>Jenis</th><th>Metode</th><th class="right">Nominal</th><th>Bukti</th><th>Input</th></tr></thead><tbody>${ps.map((p) => { const t = txById(p.trx), c = clientById(t?.client); return `<tr><td>${fmtDate(p.date)}</td><td><button type="button" style="border:0;background:none;color:var(--brand);font-weight:600;padding:0" onclick="openTrx('${p.trx}')">${esc(t?.invoice || p.trx)}</button></td><td><div style="display:flex;align-items:center;gap:8px">${clientAvatarHtml(c)}<span>${esc(c?.name || "-")}</span></div></td><td><b>${esc(p.type || "Pembayaran")}</b></td><td>${esc(p.method)}</td><td class="right"><b>${money(p.amount)}</b></td><td>${p.proof ? `<button type="button" class="btn ghost sm" onclick="viewProof('${esc(p.proof)}')">${uiIcon("image")}<span>Lihat</span></button>` : "-"}</td><td>${esc(userDisplayName(p.by))}</td></tr>`; }).join("")}</tbody></table></div>` : `<div class="empty">Belum ada pembayaran.</div>`;
   const mobile = ps.length ? `<div class="mobile-list">${ps.map((p) => { const t = txById(p.trx), c = clientById(t?.client), bal = t ? balanceTx(t) : 0, st = t ? statusTx(t) : "-"; return `<div class="mobile-data-card" onclick="openTrx('${p.trx}')"><div class="mobile-data-top"><div style="display:flex;align-items:center;gap:9px;min-width:0">${clientAvatarHtml(c)}<div style="min-width:0"><div class="mobile-data-title ellipsis">${esc(t?.invoice || p.trx)}</div><div class="mobile-data-sub ellipsis">${esc(c?.name || "-")} · ${esc(p.method)}</div></div></div>${badge(st)}</div><div class="mobile-data-grid"><div><span>Nominal Bayar</span><b style="color:var(--green)">${money(p.amount)}</b></div><div><span>Sisa Nota</span><b>${money(bal)}</b></div></div></div>`; }).join("")}</div>` : "";
   return `<div class="toolbar"><div class="filter-pills">${[["ALL", "Semua Metode"], ["Transfer", "Transfer"], ["Cash", "Cash"]].map(([k, l]) => `<button type="button" class="pill-btn ${state.payFilter === k ? "active" : ""}" onclick="state.payFilter='${k}';render()">${l}</button>`).join("")}</div><span class="muted">Transfer: Admin &amp; User · Cash: Admin</span></div>
   <div class="card"><div class="cardbody">${desktop}${mobile}</div></div>`;
@@ -588,7 +619,7 @@ function togglePwVis() {
   if (!inp || !btn) return;
   const show = inp.type === "password";
   inp.type = show ? "text" : "password";
-  btn.textContent = show ? "🙈" : "👁";
+  btn.innerHTML = uiIcon(show ? "eyeOff" : "eye");
   btn.setAttribute("aria-label", show ? "Sembunyikan password" : "Tampilkan password");
 }
 function renderLogin() {
@@ -607,7 +638,7 @@ function renderLogin() {
           <label for="lp">Password</label>
           <div class="pw-wrap">
             <input id="lp" type="password" placeholder="Masukkan password" autocomplete="current-password" onkeydown="if(event.key==='Enter')login()">
-            <button type="button" id="pwToggleBtn" class="pw-toggle" onclick="togglePwVis()" aria-label="Tampilkan password">👁</button>
+            <button type="button" id="pwToggleBtn" class="pw-toggle" onclick="togglePwVis()" aria-label="Tampilkan password">${uiIcon("eye")}</button>
           </div>
         </div>
         <button type="button" id="loginBtn" class="btn primary" style="width:100%;min-height:44px;font-size:13.5px" onclick="login()">Masuk ke Dashboard</button>
@@ -705,11 +736,11 @@ function trxModal() {
         <div class="trx-items-desktop"><table class="table"><thead><tr><th>No</th><th>Barang/Jasa</th><th>Spesifikasi</th><th class="right">Qty</th><th class="right">Harga</th><th class="right">Diskon</th><th class="right">Subtotal</th></tr></thead><tbody>${(t.items || []).map((i, n) => `<tr><td>${n + 1}</td><td>${esc(i.name)}</td><td>${esc(i.spec)}</td><td class="right">${i.qty} ${esc(i.unit)}</td><td class="right">${money(i.price)}</td><td class="right">${i.discount || 0}%</td><td class="right"><b>${money(i.qty * i.price * (1 - (i.discount || 0) / 100))}</b></td></tr>`).join("")}</tbody></table></div>
         <div class="trx-items-mobile">${(t.items || []).map((i, n) => `<div class="mobile-data-card"><div class="mobile-data-top"><b>${n + 1}. ${esc(i.name)}</b><b>${money(i.qty * i.price * (1 - (i.discount || 0) / 100))}</b></div><div class="mobile-data-sub">${esc(i.spec || "-")}</div><div class="mobile-data-grid"><div><span>Qty</span><b>${i.qty} ${esc(i.unit)}</b></div><div><span>Harga</span><b>${money(i.price)}</b></div></div></div>`).join("")}</div>
         <div class="summary"><div class="summarybox"><div class="sumline"><span>Total</span><b>${money(totalTx(t))}</b></div><div class="sumline"><span>Sudah dibayar</span><b style="color:var(--green)">${money(paidTx(t.id))}</b></div><div class="sumline total"><span>Sisa</span><span style="color:var(--red)">${money(balanceTx(t))}</span></div></div></div>
-        <div class="actions no-print" style="margin-top:16px"><button type="button" class="btn ghost" onclick="openPrintModal('${t.id}')">🖨 Print / PDF</button>${(session.role === "admin" || balanceTx(t) > 0) ? `<button type="button" class="btn primary" onclick="openPayment('${t.id}')">+ Pembayaran</button>` : ""}${session.role === "admin" || t.createdBy === session.id ? `<button type="button" class="btn ghost" onclick="openTrxModal('${t.client}','${t.id}')">Edit</button>` : ""}</div>
+        <div class="actions no-print" style="margin-top:16px"><button type="button" class="btn ghost" onclick="openPrintModal('${t.id}')">${uiIcon("printer")}<span>Print / PDF</span></button>${(session.role === "admin" || balanceTx(t) > 0) ? `<button type="button" class="btn primary" onclick="openPayment('${t.id}')">+ Pembayaran</button>` : ""}${session.role === "admin" || t.createdBy === session.id ? `<button type="button" class="btn ghost" onclick="openTrxModal('${t.client}','${t.id}')">Edit</button>` : ""}</div>
       ` : `
-        <div>${ps.length ? ps.map((p) => `<div style="padding:12px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;display:flex;justify-content:space-between;gap:10px"><div><b>${esc(p.type || "Pembayaran")}</b><div class="muted">${esc(p.method)} · ${fmtDate(p.date)}${p.note ? ` · ${esc(p.note)}` : ""}</div>${p.proof ? `<button type="button" class="btn ghost sm" style="margin-top:6px" onclick="viewProof('${esc(p.proof)}')">📷 Lihat bukti</button>` : (p.method === "Transfer" ? `<button type="button" class="btn ghost sm" style="margin-top:6px" onclick="uploadProof('${p.id}','${p.trx}')">📎 Upload bukti</button>` : "")}</div><b class="num" style="color:var(--green);white-space:nowrap">${money(p.amount)}</b></div>`).join("") : `<div class="empty">Belum ada pembayaran.</div>`}</div>
+        <div>${ps.length ? ps.map((p) => `<div style="padding:12px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;display:flex;justify-content:space-between;gap:10px"><div><b>${esc(p.type || "Pembayaran")}</b><div class="muted">${esc(p.method)} · ${fmtDate(p.date)}${p.note ? ` · ${esc(p.note)}` : ""}</div>${p.proof ? `<button type="button" class="btn ghost sm" style="margin-top:6px" onclick="viewProof('${esc(p.proof)}')">${uiIcon("image")}<span>Lihat bukti</span></button>` : (p.method === "Transfer" ? `<button type="button" class="btn ghost sm" style="margin-top:6px" onclick="uploadProof('${p.id}','${p.trx}')">${uiIcon("upload")}<span>Upload bukti</span></button>` : "")}</div><b class="num" style="color:var(--green);white-space:nowrap">${money(p.amount)}</b></div>`).join("") : `<div class="empty">Belum ada pembayaran.</div>`}</div>
         <div class="summary"><div class="summarybox"><div class="sumline total"><span>Total dibayar</span><span style="color:var(--green)">${money(paidTx(t.id))}</span></div></div></div>
-        <div class="actions no-print" style="margin-top:16px"><button type="button" class="btn ghost" onclick="openPrintModal('${t.id}')">🖨 Print / PDF</button>${balanceTx(t) > 0 ? `<button type="button" class="btn primary" onclick="openPayment('${t.id}')">+ Pembayaran</button>` : ""}</div>
+        <div class="actions no-print" style="margin-top:16px"><button type="button" class="btn ghost" onclick="openPrintModal('${t.id}')">${uiIcon("printer")}<span>Print / PDF</span></button>${balanceTx(t) > 0 ? `<button type="button" class="btn primary" onclick="openPayment('${t.id}')">+ Pembayaran</button>` : ""}</div>
       `}
     </div>
   </div></div>`;
