@@ -22,8 +22,6 @@ async function sbq(q, label) { const { data, error } = await q; if (error) throw
 async function loadFromApi(silent = false) {
   if (!SUPABASE_ENABLED || !sb) { toast("Isi SUPABASE_URL dan ANON KEY dulu"); return; }
   apiLoading = true;
-  const refBtn = document.getElementById("refreshBtn");
-  if (refBtn) refBtn.disabled = true;
   try {
     const [clients, txv, details, pays, accounts, products, users] = await Promise.all([
       sbq(sb.from("clients").select("*").order("nama_client"), "Client"),
@@ -45,9 +43,8 @@ async function loadFromApi(silent = false) {
       largest_receivables: data.clients.map((c) => ({ client_id: c.id, nama_client: c.name, pic: c.pic, sisa_piutang: data.tx.filter((t) => t.client === c.id).reduce((a, t) => a + t.balanceApi, 0) })).filter((x) => x.sisa_piutang > 0).sort((a, b) => b.sisa_piutang - a.sisa_piutang).slice(0, 5)
     };
     render();
-    if (!silent) toast("✓ Supabase tersambung");
-  } catch (e) { console.error(e); toast("Supabase: " + e.message); }
-  finally { apiLoading = false; const rb = document.getElementById("refreshBtn"); if (rb) rb.disabled = false; }
+  } catch (e) { console.error(e); toast("Gagal memuat data: " + e.message); }
+  finally { apiLoading = false; }
 }
 
 async function saveToSupabaseTransaction(obj) {
@@ -240,7 +237,6 @@ function render() {
             <button type="button" class="theme-btn notif-btn" onclick="state.notifOpen=!state.notifOpen;state.userMenuOpen=false;state.dashQuery='';render()" aria-label="Notifikasi piutang 7 hari terakhir" title="Piutang 7 hari terakhir">🔔${weeklyCount ? `<span class="notif-badge">${weeklyCount > 99 ? "99+" : weeklyCount}</span>` : ""}</button>
             ${notifPopoverHtml()}
           </div>
-          <button type="button" id="refreshBtn" class="theme-btn" onclick="loadFromApi()" aria-label="Muat ulang data" title="Muat ulang data Supabase" ${apiLoading ? "disabled" : ""}>↻</button>
           ${themeButtonHtml()}
           <button type="button" class="btn primary sm" onclick="openTrxModal()">+ Piutang</button>
           <div style="position:relative">
@@ -549,7 +545,8 @@ function paymentsPage() {
 
 function accountsPage() {
   const admin = session.role === "admin";
-  const cards = data.accounts.map((a, idx) => {
+  const activeAccounts = data.accounts.filter((a) => String(a.status || "").toLowerCase() === "aktif");
+  const cards = activeAccounts.map((a, idx) => {
     const b = String(a.bank || "").toLowerCase(), cls = b.includes("bca") ? "bca" : b.includes("bri") ? "bri" : "alt";
     const formattedNum = String(a.number || "").replace(/(.{4})/g, "$1 ").trim();
     return `<div class="atm-card ${cls}">
