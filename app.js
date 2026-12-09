@@ -165,8 +165,8 @@ function clientAvatarHtml(c) { return `<span class="history-avatar">${esc(client
  * ========================= */
 function getTheme() { return document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light"; }
 function toggleTheme() { const next = getTheme() === "dark" ? "light" : "dark"; document.documentElement.setAttribute("data-theme", next); try { localStorage.setItem("indomedia_theme", next); } catch (e) {} updateThemeButton(); }
-function themeButtonHtml() { const dark = getTheme() === "dark"; return `<button type="button" class="theme-btn" id="themeBtn" onclick="toggleTheme()" title="Ganti tema Light / Dark">${dark ? "☀️" : "🌙"} <span class="mode-label">${dark ? "Light" : "Dark"}</span></button>`; }
-function updateThemeButton() { const dark = getTheme() === "dark", tb = document.getElementById("themeBtn"); if (tb) tb.innerHTML = `${dark ? "☀️" : "🌙"} <span class="mode-label">${dark ? "Light" : "Dark"}</span>`; }
+function themeButtonHtml() { const dark = getTheme() === "dark"; return `<button type="button" class="theme-btn" id="themeBtn" onclick="toggleTheme()" aria-label="${dark ? "Ganti ke mode terang" : "Ganti ke mode gelap"}" title="Ganti tema Light / Dark">${dark ? "☀️" : "🌙"} <span class="mode-label">${dark ? "Light" : "Dark"}</span></button>`; }
+function updateThemeButton() { const dark = getTheme() === "dark", tb = document.getElementById("themeBtn"); if (tb) { tb.setAttribute("aria-label", dark ? "Ganti ke mode terang" : "Ganti ke mode gelap"); tb.innerHTML = `${dark ? "☀️" : "🌙"} <span class="mode-label">${dark ? "Light" : "Dark"}</span>`; } }
 
 /* =========================
  * ICONS & ILLUSTRATIONS
@@ -237,15 +237,15 @@ function render() {
             <div id="dashSearchPop">${dashSearchPopoverHtml()}</div>
           </div>
           <div style="position:relative">
-            <button type="button" class="theme-btn notif-btn" onclick="state.notifOpen=!state.notifOpen;state.userMenuOpen=false;state.dashQuery='';render()" title="Piutang 7 hari terakhir">🔔${weeklyCount ? `<span class="notif-badge">${weeklyCount > 99 ? "99+" : weeklyCount}</span>` : ""}</button>
+            <button type="button" class="theme-btn notif-btn" onclick="state.notifOpen=!state.notifOpen;state.userMenuOpen=false;state.dashQuery='';render()" aria-label="Notifikasi piutang 7 hari terakhir" title="Piutang 7 hari terakhir">🔔${weeklyCount ? `<span class="notif-badge">${weeklyCount > 99 ? "99+" : weeklyCount}</span>` : ""}</button>
             ${notifPopoverHtml()}
           </div>
-          <button type="button" id="refreshBtn" class="theme-btn" onclick="loadFromApi()" title="Muat ulang data Supabase" ${apiLoading ? "disabled" : ""}>↻</button>
+          <button type="button" id="refreshBtn" class="theme-btn" onclick="loadFromApi()" aria-label="Muat ulang data" title="Muat ulang data Supabase" ${apiLoading ? "disabled" : ""}>↻</button>
           ${themeButtonHtml()}
           <button type="button" class="btn primary sm" onclick="openTrxModal()">+ Piutang</button>
           <div style="position:relative">
-            <button type="button" class="user-pill" onclick="state.userMenuOpen=!state.userMenuOpen;state.notifOpen=false;render()" title="${esc(session.name)} (${roleShort})">
-              <span class="up-ico">${esc(initial)}</span><span>${roleShort}</span>
+            <button type="button" class="user-pill" onclick="state.userMenuOpen=!state.userMenuOpen;state.notifOpen=false;render()" aria-label="Menu pengguna ${esc(session.name)}" title="${esc(session.name)} (${roleShort})">
+              <span class="up-ico" aria-hidden="true">${esc(initial)}</span><span>${roleShort}</span>
             </button>
             ${userMenuPopoverHtml()}
           </div>
@@ -586,18 +586,39 @@ function openClient(id) { state.clientId = id; state.page = "clients"; render();
 function go(p) { state.page = p; state.clientId = null; state.trxId = null; state.modal = null; state.notifOpen = false; state.userMenuOpen = false; render(); }
 async function logout() { if (sb) { try { await sb.auth.signOut(); } catch (e) { console.error(e); } } authUser = null; session = null; state.page = "dashboard"; state.modal = null; render(); }
 
+function togglePwVis() {
+  const inp = document.getElementById("lp"), btn = document.getElementById("pwToggleBtn");
+  if (!inp || !btn) return;
+  const show = inp.type === "password";
+  inp.type = show ? "text" : "password";
+  btn.textContent = show ? "🙈" : "👁";
+  btn.setAttribute("aria-label", show ? "Sembunyikan password" : "Tampilkan password");
+}
 function renderLogin() {
-  document.getElementById("root").innerHTML = `<div style="min-height:100vh;display:grid;place-items:center;padding:20px;position:relative;background:var(--bg)">
+  document.getElementById("root").innerHTML = `<main class="login-page">
     <div style="position:absolute;top:16px;right:16px">${themeButtonHtml()}</div>
-    <div class="card" style="width:min(400px,100%);padding:28px">
-      <div style="text-align:center;margin-bottom:22px"><div class="brandmark" style="width:56px;height:56px;margin:0 auto 10px"><img src="assets/logo.webp" alt="INDOMEDIA" width="56" height="56"></div><h1 style="margin:0;font-size:20px">INDOMEDIA</h1><p style="margin:3px 0;color:var(--brand);font-size:11px;font-weight:700;letter-spacing:2px">PIUTANG</p></div>
-      <div class="field" style="margin-bottom:12px"><label for="lu">Email</label><input id="lu" type="email" placeholder="admin@email.com" autocomplete="username"></div>
-      <div class="field" style="margin-bottom:12px"><label for="lp">Password</label><input id="lp" type="password" placeholder="Password" autocomplete="current-password" onkeydown="if(event.key==='Enter')login()"></div>
-      <button type="button" id="loginBtn" class="btn primary" style="width:100%;margin-top:6px" onclick="login()">Masuk</button>
-      <div id="loginerr" style="color:var(--red);background:var(--red-soft);padding:10px;border-radius:8px;font-size:12px;margin-top:10px;display:none"></div>
-      <div class="hint">Login menggunakan <b>Supabase Auth</b>.</div>
-    </div>
-  </div>`;
+    <section class="login-card" aria-label="Masuk Indomedia Piutang">
+      <div class="login-hero">
+        <div class="brandmark"><img src="assets/logo.webp" alt="Logo Indomedia" width="52" height="52"></div>
+        <div><h1>INDOMEDIA</h1><p>SISTEM PIUTANG</p></div>
+      </div>
+      <div class="login-body">
+        <h2 style="margin:0 0 4px;font-size:17px">Selamat Datang</h2>
+        <p class="muted" style="margin:0 0 18px">Masuk dengan akun Indomedia Anda untuk mengelola piutang.</p>
+        <div class="field" style="margin-bottom:13px"><label for="lu">Email</label><input id="lu" type="email" placeholder="nama@indomedia.id" autocomplete="username"></div>
+        <div class="field" style="margin-bottom:14px">
+          <label for="lp">Password</label>
+          <div class="pw-wrap">
+            <input id="lp" type="password" placeholder="Masukkan password" autocomplete="current-password" onkeydown="if(event.key==='Enter')login()">
+            <button type="button" id="pwToggleBtn" class="pw-toggle" onclick="togglePwVis()" aria-label="Tampilkan password">👁</button>
+          </div>
+        </div>
+        <button type="button" id="loginBtn" class="btn primary" style="width:100%;min-height:44px;font-size:13.5px" onclick="login()">Masuk ke Dashboard</button>
+        <div id="loginerr" role="alert" style="color:var(--red);background:var(--red-soft);padding:10px 12px;border-radius:9px;font-size:12px;margin-top:12px;display:none"></div>
+        <div class="hint" style="margin:14px 0 0;text-align:center">Terhubung dengan <b>Supabase Auth</b></div>
+      </div>
+    </section>
+  </main>`;
 }
 async function login() {
   if (!SUPABASE_ENABLED || !sb) return toast("Supabase belum dikonfigurasi");
