@@ -1,0 +1,845 @@
+/* =========================
+ * SUPABASE CONFIGURATION
+ * ========================= */
+const SUPABASE_URL = "https://slmwnzvusdbbceocvedm.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_FPqI1h-YLgLK1Sir6Y9ZPA_BeetRIQr";
+const SUPABASE_ENABLED = SUPABASE_URL.startsWith("https://") && SUPABASE_ANON_KEY.length > 20;
+const sb = SUPABASE_ENABLED && window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
+let apiDashboard = null;
+let apiLoading = false;
+
+function mapClient(c) { return { id: String(c.client_id || ""), name: String(c.nama_client || ""), pic: String(c.pic || ""), phone: String(c.no_hp || ""), address: String(c.alamat || ""), active: String(c.status || "").toLowerCase() === "aktif", status: c.status || "", sheet: "" }; }
+function mapTrx(t) { return { id: String(t.trx_id || ""), client: String(t.client_id || ""), date: String(t.tanggal || "").slice(0, 10), invoice: String(t.no_invoice || t.trx_id || ""), note: String(t.keterangan || ""), account: t.rekening_id || "", createdBy: String(t.created_by || ""), items: Array.isArray(t.items) ? t.items : [], totalApi: Number(t.total) || 0, paidApi: Number(t.dibayar) || 0, balanceApi: Number(t.sisa) || 0, statusApi: String(t.status || "") }; }
+function mapDetail(d) { return { name: String(d.barang_jasa || ""), spec: String(d.spesifikasi || ""), qty: Number(d.qty) || 0, unit: String(d.satuan || ""), price: Number(d.harga) || 0, discount: Number(d.diskon) || 0 }; }
+function mapPayment(p) { return { id: String(p.payment_id || ""), trx: String(p.trx_id || ""), date: String(p.tanggal || "").slice(0, 10), amount: Number(p.nominal) || 0, method: String(p.metode || ""), account: String(p.rekening_id || ""), proof: String(p.bukti || ""), note: String(p.keterangan || ""), type: String(p.jenis || "Pembayaran"), by: String(p.created_by || "") }; }
+function mapAccount(a) { return { id: String(a.rekening_id || ""), bank: String(a.bank || ""), number: String(a.nomor_rekening || ""), owner: String(a.nama_pemilik || ""), status: String(a.status || "") }; }
+function mapProduct(p) { return { id: String(p.product_id || ""), name: String(p.nama || ""), unit: String(p.satuan || ""), cat: String(p.kategori || ""), price: Number(p.harga_default) || 0 }; }
+function mapUser(u) { return { id: String(u.user_id || ""), username: String(u.username || ""), email: String(u.email || ""), name: String(u.nama || ""), role: String(u.role || "user"), status: String(u.status || "Aktif") }; }
+function userDisplayName(id) { const key = String(id || ""); if (!key) return "-"; const u = (data.users || []).find((x) => x.id === key || x.username === key); if (u) return u.name || u.username || key; if (key === "TEST-ADMIN") return "Admin"; return key; }
+function makeId() { if (window.crypto && typeof window.crypto.randomUUID === "function") return window.crypto.randomUUID(); return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => { const r = Math.random() * 16 | 0, v = c === "x" ? r : (r & 3) | 8; return v.toString(16); }); }
+
+async function sbq(q, label) { const { data, error } = await q; if (error) throw new Error((label ? label + ": " : "") + error.message); return data || []; }
+async function loadFromApi(silent = false) {
+  if (!SUPABASE_ENABLED || !sb) { toast("Isi SUPABASE_URL dan ANON KEY dulu"); return; }
+  apiLoading = true;
+  const refBtn = document.getElementById("refreshBtn");
+  if (refBtn) refBtn.disabled = true;
+  try {
+    const [clients, txv, details, pays, accounts, products, users] = await Promise.all([
+      sbq(sb.from("clients").select("*").order("nama_client"), "Client"),
+      sbq(sb.from("v_transactions").select("*").order("tanggal", { ascending: false }), "Transaksi"),
+      sbq(sb.from("transaction_details").select("*"), "Detail"),
+      sbq(sb.from("payments").select("*").order("tanggal", { ascending: false }), "Pembayaran"),
+      sbq(sb.from("accounts").select("*").order("bank"), "Rekening"),
+      sbq(sb.from("products").select("*").order("nama"), "Produk"),
+      sbq(sb.from("users").select("*").order("nama"), "User")
+    ]);
+    data.clients = clients.map(mapClient); data.accounts = accounts.map(mapAccount); data.products = products.map(mapProduct); data.users = users.map(mapUser); data.payments = pays.map(mapPayment);
+    const grouped = new Map();
+    details.forEach((d) => { const k = d.trx_id; (grouped.get(k) || grouped.set(k, []).get(k)).push(mapDetail(d)); });
+    data.tx = txv.map((t) => mapTrx({ ...t, items: grouped.get(t.trx_id) || [] }));
+    const total = data.tx.reduce((a, t) => a + t.totalApi, 0), paid = data.tx.reduce((a, t) => a + t.paidApi, 0);
+    apiDashboard = {
+      summary: { total_piutang: total, total_pembayaran: paid, sisa_piutang: Math.max(total - paid, 0), total_client: data.clients.filter((c) => c.active).length },
+      recent_transactions: data.tx.slice(0, 5),
+      largest_receivables: data.clients.map((c) => ({ client_id: c.id, nama_client: c.name, pic: c.pic, sisa_piutang: data.tx.filter((t) => t.client === c.id).reduce((a, t) => a + t.balanceApi, 0) })).filter((x) => x.sisa_piutang > 0).sort((a, b) => b.sisa_piutang - a.sisa_piutang).slice(0, 5)
+    };
+    render();
+    if (!silent) toast("✓ Supabase tersambung");
+  } catch (e) { console.error(e); toast("Supabase: " + e.message); }
+  finally { apiLoading = false; const rb = document.getElementById("refreshBtn"); if (rb) rb.disabled = false; }
+}
+
+async function saveToSupabaseTransaction(obj) {
+  const trxId = obj.id || makeId(), invoice = obj.invoice || nextInvoice(), total = obj.items.reduce((a, i) => a + i.qty * i.price * (1 - (i.discount || 0) / 100), 0);
+  if (obj.id) {
+    const { data: cur, error: ce } = await sb.from("transactions").select("trx_id,client_id,tanggal,no_invoice,keterangan,rekening_id,created_by").eq("trx_id", trxId).single(); if (ce) throw ce;
+    const { data: pay, error: pe } = await sb.from("v_transactions").select("dibayar").eq("trx_id", trxId).single(); if (pe) throw pe;
+    const paid = Number(pay?.dibayar || 0);
+    if (total < paid) throw new Error(`Total baru ${money(total)} lebih kecil dari pembayaran yang sudah masuk ${money(paid)}.`);
+    const { error: ue } = await sb.from("transactions").update({ client_id: obj.client, tanggal: obj.date, keterangan: obj.note, rekening_id: obj.account }).eq("trx_id", trxId); if (ue) throw ue;
+    const { data: oldDetails, error: de } = await sb.from("transaction_details").select("detail_id,trx_id,barang_jasa,spesifikasi,qty,satuan,harga,diskon").eq("trx_id", trxId); if (de) throw de;
+    const { error: delErr } = await sb.from("transaction_details").delete().eq("trx_id", trxId);
+    if (delErr) { await sb.from("transactions").update({ client_id: cur.client_id, tanggal: cur.tanggal, keterangan: cur.keterangan, rekening_id: cur.rekening_id }).eq("trx_id", trxId); throw delErr; }
+    const rows = obj.items.map((i) => ({ detail_id: makeId(), trx_id: trxId, barang_jasa: i.name, spesifikasi: i.spec, qty: i.qty, satuan: i.unit, harga: i.price, diskon: i.discount || 0 }));
+    const { error: ie } = await sb.from("transaction_details").insert(rows);
+    if (ie) { await sb.from("transaction_details").delete().eq("trx_id", trxId); if (oldDetails?.length) await sb.from("transaction_details").insert(oldDetails); await sb.from("transactions").update({ client_id: cur.client_id, tanggal: cur.tanggal, keterangan: cur.keterangan, rekening_id: cur.rekening_id }).eq("trx_id", trxId); throw ie; }
+    return { trxId, invoice, total, edited: true };
+  }
+  const { error: e1 } = await sb.from("transactions").insert({ trx_id: trxId, client_id: obj.client, tanggal: obj.date, no_invoice: invoice, keterangan: obj.note, rekening_id: obj.account, created_by: session.id }); if (e1) throw e1;
+  const rows = obj.items.map((i) => ({ detail_id: makeId(), trx_id: trxId, barang_jasa: i.name, spesifikasi: i.spec, qty: i.qty, satuan: i.unit, harga: i.price, diskon: i.discount || 0 }));
+  const { error: e2 } = await sb.from("transaction_details").insert(rows);
+  if (e2) { await sb.from("transactions").delete().eq("trx_id", trxId); throw e2; }
+  return { trxId, invoice, total, edited: false };
+}
+
+async function savePaymentToSupabase(t, amt, method, type, note) {
+  const { data: rows, error } = await sb.from("v_transactions").select("sisa").eq("trx_id", t.id).single(); if (error) throw error;
+  const sisa = Number(rows.sisa || 0);
+  if (type !== "DP / Uang Muka" && amt > sisa) throw new Error("Nominal melebihi sisa piutang.");
+  if (type === "Pelunasan" && amt !== sisa) throw new Error("Pelunasan harus sama dengan sisa piutang: " + money(sisa));
+  const paymentId = makeId(); let proofPath = "";
+  const file = document.getElementById("pproof")?.files?.[0];
+  if (method === "Transfer" && file) {
+    if (file.size > 3 * 1024 * 1024) throw new Error("Bukti maksimal 3 MB.");
+    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+    proofPath = `${t.id}/${paymentId}-${safeName}`;
+    const { error: upErr } = await sb.storage.from("bukti-pembayaran").upload(proofPath, file, { upsert: false, contentType: file.type || undefined });
+    if (upErr) throw new Error("Upload bukti gagal: " + upErr.message);
+  }
+  const rekeningId = method === "Transfer" ? (document.getElementById("prekening")?.value || "") : "";
+  if (method === "Transfer" && !rekeningId) throw new Error("Rekening tujuan wajib dipilih untuk pembayaran Transfer.");
+  const oldAccount = t.account || "";
+  if (method === "Transfer" && rekeningId) {
+    const { error: te } = await sb.from("transactions").update({ rekening_id: rekeningId }).eq("trx_id", t.id);
+    if (te) { if (proofPath) await sb.storage.from("bukti-pembayaran").remove([proofPath]); throw te; }
+  }
+  const { error: e } = await sb.from("payments").insert({ payment_id: paymentId, trx_id: t.id, tanggal: document.getElementById("pdate").value, nominal: amt, metode: method, jenis: type, rekening_id: rekeningId || null, bukti: proofPath, keterangan: note, created_by: session.id });
+  if (e) { if (method === "Transfer" && rekeningId) await sb.from("transactions").update({ rekening_id: oldAccount || null }).eq("trx_id", t.id); if (proofPath) await sb.storage.from("bukti-pembayaran").remove([proofPath]); throw e; }
+}
+
+async function uploadProof(paymentId, trxId) {
+  const input = document.createElement("input"); input.type = "file"; input.accept = ".jpg,.jpeg,.png,.pdf";
+  input.onchange = async () => {
+    const file = input.files?.[0]; if (!file) return;
+    if (file.size > 3 * 1024 * 1024) return toast("Bukti maksimal 3 MB.");
+    try {
+      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_"), path = `${trxId}/${paymentId}-${safeName}`;
+      const { error: upErr } = await sb.storage.from("bukti-pembayaran").upload(path, file, { upsert: false, contentType: file.type || undefined }); if (upErr) throw upErr;
+      const { error: e } = await sb.from("payments").update({ bukti: path }).eq("payment_id", paymentId);
+      if (e) { await sb.storage.from("bukti-pembayaran").remove([path]); throw e; }
+      await loadFromApi(true); state.detailTab = "pay"; state.modal = "trx"; state.trxId = trxId; render(); toast("✓ Bukti transfer tersimpan");
+    } catch (e) { toast("Gagal upload bukti: " + e.message); }
+  }; input.click();
+}
+
+async function viewProof(path) {
+  if (!path) return toast("Bukti transfer belum diunggah.");
+  if (/^https?:\/\//i.test(path)) { window.open(path, "_blank", "noopener,noreferrer"); return; }
+  const popup = window.open("about:blank", "_blank");
+  try {
+    const { data, error } = await sb.storage.from("bukti-pembayaran").createSignedUrl(path, 300); if (error) throw error;
+    if (!data?.signedUrl) throw new Error("Signed URL tidak tersedia.");
+    if (popup) popup.location.href = data.signedUrl; else window.location.href = data.signedUrl;
+  } catch (e) { if (popup) popup.close(); toast("Gagal membuka bukti: " + e.message); }
+}
+
+/* =========================
+ * STATE & HELPERS
+ * ========================= */
+let data = { users: [], accounts: [], clients: [], tx: [], payments: [], products: [] };
+let session = null;
+let authUser = null;
+let state = {
+  page: "dashboard", clientId: null, clientEditId: null, trxId: null, modal: null,
+  editId: null, productEditId: null, detailTab: "detail", dashboardRange: "14",
+  trxFilter: "ALL", clientFilter: "ALL", payFilter: "ALL", dashQuery: "", notifOpen: false,
+  clientPaymentClientId: null, clientPaymentAmount: ""
+};
+
+const rupiah = (n) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n || 0);
+const money = (n) => rupiah(n).replace("Rp", "Rp ");
+const fmtDate = (s) => s ? new Date(s + "T00:00:00").toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" }) : "-";
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#039;" }[m]));
+const clientById = (id) => data.clients.find((c) => c.id === id);
+const txById = (id) => data.tx.find((t) => t.id === id);
+const totalTx = (t) => (t.items || []).length ? t.items.reduce((a, i) => a + i.qty * i.price * (1 - (i.discount || 0) / 100), 0) : (t.totalApi || 0);
+const paidTx = (id) => data.payments.filter((p) => p.trx === id).reduce((a, p) => a + Number(p.amount || 0), 0);
+const balanceTx = (t) => Math.max(0, totalTx(t) - paidTx(t.id));
+const statusTx = (t) => balanceTx(t) <= 0 ? "LUNAS" : paidTx(t.id) > 0 ? "DIBAYAR SEBAGIAN" : "BELUM BAYAR";
+function toast(msg) { const e = document.getElementById("toast"); if (!e) return; e.textContent = msg; e.classList.add("show"); clearTimeout(toast._t); toast._t = setTimeout(() => e.classList.remove("show"), 2500); }
+function moneyCompact(n) { n = Number(n) || 0; if (n >= 1e9) return (n / 1e9).toFixed(1) + " M"; if (n >= 1e6) return (n / 1e6).toFixed(1) + " jt"; if (n >= 1e3) return (n / 1e3).toFixed(0) + " rb"; return String(Math.round(n)); }
+function badge(t) { const c = t === "LUNAS" ? "green" : (t === "DIBAYAR SEBAGIAN" || t === "SEBAGIAN DIBAYAR") ? "orange" : "red"; return `<span class="badge ${c}">${esc(t)}</span>`; }
+
+/* =========================
+ * THEME
+ * ========================= */
+function getTheme() { return document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light"; }
+function toggleTheme() { const next = getTheme() === "dark" ? "light" : "dark"; document.documentElement.setAttribute("data-theme", next); try { localStorage.setItem("indomedia_theme", next); } catch (e) {} updateThemeButton(); }
+function themeButtonHtml() { const dark = getTheme() === "dark"; return `<button type="button" class="theme-btn" id="themeBtn" onclick="toggleTheme()" title="Ganti tema Light / Dark">${dark ? "☀️" : "🌙"} <span class="mode-label">${dark ? "Light" : "Dark"}</span></button>`; }
+function updateThemeButton() { const dark = getTheme() === "dark", tb = document.getElementById("themeBtn"); if (tb) tb.innerHTML = `${dark ? "☀️" : "🌙"} <span class="mode-label">${dark ? "Light" : "Dark"}</span>`; }
+
+/* =========================
+ * ICONS & ILLUSTRATIONS
+ * ========================= */
+function navIcon(name) {
+  const paths = {
+    dashboard: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V21h13V9.5"/><path d="M9.5 21v-6h5v6"/>',
+    clients: '<circle cx="12" cy="8" r="3"/><path d="M5 21c.7-3.6 3.1-5.5 7-5.5s6.3 1.9 7 5.5"/>',
+    transactions: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h5"/>',
+    payments: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18M7 15h4"/>',
+    products: '<path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/>',
+    accounts: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h4"/>',
+    users: '<circle cx="9" cy="8" r="3"/><path d="M3.5 21c.6-3.5 2.4-5.5 5.5-5.5s4.9 2 5.5 5.5"/><path d="M16 4.5a3 3 0 0 1 0 5.8M16.5 15.8c2.4.5 3.8 2.2 4.3 5.2"/>'
+  };
+  return `<svg class="navico" viewBox="0 0 24 24" aria-hidden="true">${paths[name] || ""}</svg>`;
+}
+function dashIcon(name) {
+  const p = {
+    piutang: '<rect x="5" y="4" width="14" height="16" rx="2"/><path d="M8 8h8M8 12h5M8 16h4"/>',
+    pembayaran: '<path d="M5 7h14a2 2 0 0 1 2 2v8H3V9a2 2 0 0 1 2-2Z"/><path d="M3 11h18M7 15h4"/>',
+    sisa: '<circle cx="12" cy="12" r="8"/><path d="M12 8v8M9 12h6"/>',
+    client: '<circle cx="9" cy="8" r="3"/><path d="M3.5 20c.6-3.5 2.4-5.5 5.5-5.5s4.9 2 5.5 5.5"/><path d="M16 11a3 3 0 0 0 0-6M16.5 15.5c2.4.5 3.8 2 4.3 4.5"/>'
+  };
+  return `<svg class="dashico" viewBox="0 0 24 24" aria-hidden="true">${p[name] || ""}</svg>`;
+}
+function productIllustration(cat = "", name = "") {
+  const k = (cat + " " + name).toLowerCase();
+  if (k.includes("banner") || k.includes("outdoor") || k.includes("spanduk")) return `<svg width="78" height="64" viewBox="0 0 80 64" fill="none"><rect x="10" y="10" width="60" height="38" rx="6" fill="#ed0b68" fill-opacity=".14" stroke="#ed0b68" stroke-width="2"/><path d="M18 36l11-11 9 8 12-13 12 16" stroke="#ed0b68" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="25" cy="20" r="3.5" fill="#ed0b68"/><path d="M16 54h48" stroke="#ed0b68" stroke-width="2" stroke-linecap="round"/></svg>`;
+  if (k.includes("sticker")) return `<svg width="78" height="64" viewBox="0 0 80 64" fill="none"><rect x="18" y="10" width="44" height="44" rx="12" fill="#ed0b68" fill-opacity=".14" stroke="#ed0b68" stroke-width="2"/><path d="M46 54V42a4 4 0 0 1 4-4h12L46 54Z" fill="#ed0b68" fill-opacity=".35" stroke="#ed0b68" stroke-width="1.8" stroke-linejoin="round"/><path d="M29 28h22M29 36h12" stroke="#ed0b68" stroke-width="2.2" stroke-linecap="round"/></svg>`;
+  if (k.includes("brosur") || k.includes("offset")) return `<svg width="78" height="64" viewBox="0 0 80 64" fill="none"><path d="M16 14l16-4v40l-16 4V14ZM32 10l16 4v40l-16-4V10ZM48 14l16-4v40l-16 4V14Z" fill="#ed0b68" fill-opacity=".12" stroke="#ed0b68" stroke-width="2" stroke-linejoin="round"/><path d="M21 23h6M37 23h6M53 23h6" stroke="#ed0b68" stroke-width="2" stroke-linecap="round"/></svg>`;
+  if (k.includes("kartu")) return `<svg width="78" height="64" viewBox="0 0 80 64" fill="none"><rect x="14" y="16" width="52" height="32" rx="6" fill="#ed0b68" fill-opacity=".14" stroke="#ed0b68" stroke-width="2"/><circle cx="27" cy="30" r="5" fill="#ed0b68" fill-opacity=".4"/><path d="M37 27h20M37 34h14" stroke="#ed0b68" stroke-width="2.2" stroke-linecap="round"/></svg>`;
+  return `<svg width="78" height="64" viewBox="0 0 80 64" fill="none"><path d="M40 10l22 12v20L40 54 18 42V22L40 10Z" fill="#ed0b68" fill-opacity=".14" stroke="#ed0b68" stroke-width="2" stroke-linejoin="round"/><path d="M18 22l22 12 22-12M40 34v20" stroke="#ed0b68" stroke-width="2"/></svg>`;
+}
+
+/* =========================
+ * SHELL & NAVIGATION
+ * ========================= */
+function render() {
+  if (!session) { renderLogin(); return; }
+  const root = document.getElementById("root");
+  const groups = [
+    { label: "Overview", items: [["dashboard", "Dashboard"], ["clients", "Client"], ["transactions", "Transaksi"]] },
+    { label: "Manajemen", items: [["payments", "Pembayaran"], ["products", "Produk / Jasa"], ["accounts", "Rekening"]] },
+    ...(session.role === "admin" ? [{ label: "Sistem", items: [["users", "User"]] }] : [])
+  ];
+  const allNav = groups.flatMap((g) => g.items);
+  const unpaidCount = data.tx.filter((x) => (x.balanceApi ?? balanceTx(x)) > 0).length;
+  const initial = (session.name || "U").trim().charAt(0).toUpperCase();
+
+  root.innerHTML = `<div class="app">
+    <aside class="sidebar">
+      <div class="brand"><div class="brandmark"><img src="assets/logo.webp" alt="INDOMEDIA" width="36" height="36"></div><div><strong>INDOMEDIA</strong><small>PIUTANG</small></div></div>
+      ${groups.map((g) => `<div class="nav-group-label">${g.label}</div><nav class="nav">${g.items.map((n) => `<button type="button" class="${state.page === n[0] ? "active" : ""}" onclick="go('${n[0]}')">${navIcon(n[0])}<span>${n[1]}</span></button>`).join("")}</nav>`).join("")}
+      <div class="sidebar-promo">
+        <div class="sp-user"><div class="avatar">${esc(initial)}</div><div style="min-width:0"><b class="ellipsis" style="display:block;font-size:12.5px">${esc(session.name)}</b><div style="font-size:11px;opacity:.75">${session.role === "admin" ? "Administrator" : "User"}</div></div></div>
+        <button type="button" class="sp-btn" onclick="openTrxModal()">+ Buat Piutang Baru</button>
+      </div>
+    </aside>
+    <main class="main">
+      <header class="topbar">
+        <div class="mobile-brand"><div class="brandmark"><img src="assets/logo.webp" alt="INDOMEDIA" width="32" height="32"></div><div><strong style="display:block;font-size:13px">INDOMEDIA</strong><small style="display:block;font-size:8px;color:var(--brand);font-weight:700;letter-spacing:1.4px">PIUTANG</small></div></div>
+        <div class="topbar-title"><h1>${pageTitle()}</h1><p>${pageSubtitle()}</p></div>
+        <div class="topbar-right">
+          <div class="top-search-wrap">
+            <span class="top-search-ico">⌕</span>
+            <input class="top-search-input" value="${esc(state.dashQuery)}" placeholder="Cari client / invoice..." oninput="state.dashQuery=this.value;state.notifOpen=false;document.getElementById('dashSearchPop').innerHTML=dashSearchPopoverHtml()">
+            <div id="dashSearchPop">${dashSearchPopoverHtml()}</div>
+          </div>
+          <div style="position:relative">
+            <button type="button" class="theme-btn notif-btn" onclick="state.notifOpen=!state.notifOpen;state.dashQuery='';render()" title="Piutang belum lunas">🔔${unpaidCount ? `<span class="notif-badge">${unpaidCount > 99 ? "99+" : unpaidCount}</span>` : ""}</button>
+            ${notifPopoverHtml()}
+          </div>
+          <button type="button" id="refreshBtn" class="theme-btn" onclick="loadFromApi()" title="Muat ulang data Supabase" ${apiLoading ? "disabled" : ""}>↻</button>
+          ${themeButtonHtml()}
+          <button type="button" class="btn primary sm" onclick="openTrxModal()">+ Piutang</button>
+          <button type="button" class="btn ghost sm" onclick="logout()">Keluar</button>
+        </div>
+      </header>
+      <section class="content">${pageContent()}</section>
+    </main>
+    <nav class="mobilebar" aria-label="Menu Mobile">${allNav.map((n) => `<button type="button" class="${state.page === n[0] ? "active" : ""}" onclick="go('${n[0]}')">${navIcon(n[0])}<span>${n[1]}</span></button>`).join("")}</nav>
+  </div>${modalHtml()}`;
+}
+
+function pageTitle() { return { dashboard: "Dashboard", clients: "Client", transactions: "Transaksi", payments: "Pembayaran", accounts: "Rekening", products: "Produk / Jasa", users: "User" }[state.page] || "Indomedia Piutang"; }
+function pageSubtitle() { return { dashboard: "Pantau piutang, pembayaran, dan arus kas Indomedia", clients: "Kelola data pelanggan dan alokasi pembayaran FIFO", transactions: "Daftar invoice piutang & cetak PDF", payments: "Riwayat pembayaran Transfer & Cash", accounts: "Kartu rekening tujuan transfer di invoice", products: "Katalog produk & jasa percetakan", users: "Kelola akses Admin & User" }[state.page] || ""; }
+function pageContent() {
+  if (state.page === "dashboard") return dashboard();
+  if (state.page === "clients") return clientsPage();
+  if (state.page === "transactions") return transactionsPage();
+  if (state.page === "payments") return paymentsPage();
+  if (state.page === "accounts") return accountsPage();
+  if (state.page === "products") return productsPage();
+  if (state.page === "users") return usersPage();
+  return "";
+}
+function totals() {
+  if (apiDashboard?.summary) { const x = apiDashboard.summary; return { total: Number(x.total_piutang) || 0, paid: Number(x.total_pembayaran) || 0, balance: Number(x.sisa_piutang) || 0, clients: Number(x.total_client) || 0 }; }
+  const total = data.tx.reduce((a, t) => a + (t.totalApi ?? totalTx(t)), 0), paid = data.tx.reduce((a, t) => a + (t.paidApi ?? paidTx(t.id)), 0);
+  return { total, paid, balance: Math.max(0, total - paid), clients: data.clients.filter((c) => c.active).length };
+}
+
+/* =========================
+ * DASHBOARD
+ * ========================= */
+let chartPointsCache = [];
+function showChartTip(idx, evt) {
+  const tip = document.getElementById("chartTooltip"), pt = chartPointsCache[idx];
+  if (!tip || !pt || pt.key === "none") return;
+  tip.innerHTML = `<b>${esc(pt.label)}</b><br>Piutang: <b>${money(pt.total)}</b><br>Pembayaran: <b>${money(pt.paid)}</b><br>Sisa: <b>${money(pt.balance)}</b>`;
+  tip.style.display = "block";
+  const stage = document.querySelector(".chart-stage");
+  if (stage) {
+    const r = stage.getBoundingClientRect();
+    tip.style.left = Math.min(Math.max(8, (evt.clientX || 0) - r.left - 60), Math.max(8, r.width - 175)) + "px";
+    tip.style.top = Math.max(4, (evt.clientY || 0) - r.top - 88) + "px";
+  }
+}
+function hideChartTip() { const tip = document.getElementById("chartTooltip"); if (tip) tip.style.display = "none"; }
+
+function dashSearchPopoverHtml() {
+  const q = (state.dashQuery || "").trim().toLowerCase();
+  if (!q) return "";
+  const cl = data.clients.filter((c) => (c.name + " " + c.pic).toLowerCase().includes(q)).slice(0, 4);
+  const tr = data.tx.filter((t) => (t.invoice + " " + (clientById(t.client)?.name || "")).toLowerCase().includes(q)).slice(0, 4);
+  if (!cl.length && !tr.length) return `<div class="dash-popover"><div class="empty" style="padding:14px">Tidak ada hasil untuk "${esc(state.dashQuery)}"</div></div>`;
+  return `<div class="dash-popover">
+    ${cl.map((c) => `<div class="dash-pop-item" onclick="state.dashQuery='';openClient('${c.id}')"><div><b>${esc(c.name)}</b><div class="muted">${esc(c.pic || "-")}</div></div><span class="badge green">Client</span></div>`).join("")}
+    ${tr.map((t) => `<div class="dash-pop-item" onclick="state.dashQuery='';openTrx('${t.id}')"><div><b style="color:var(--brand)">${esc(t.invoice)}</b><div class="muted">${esc(clientById(t.client)?.name || "-")}</div></div><b class="num">${money(t.balanceApi ?? balanceTx(t))}</b></div>`).join("")}
+  </div>`;
+}
+function notifPopoverHtml() {
+  if (!state.notifOpen) return "";
+  const unpaid = data.tx.filter((t) => (t.balanceApi ?? balanceTx(t)) > 0).sort((a, b) => (b.balanceApi ?? balanceTx(b)) - (a.balanceApi ?? balanceTx(a))).slice(0, 6);
+  return `<div class="dash-popover">
+    <div style="padding:8px 10px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center"><b>Piutang Belum Lunas</b><button type="button" class="close" style="width:24px;height:24px;font-size:14px" onclick="state.notifOpen=false;render()">×</button></div>
+    ${unpaid.length ? unpaid.map((t) => `<div class="dash-pop-item" onclick="state.notifOpen=false;openTrx('${t.id}')"><div><b style="color:var(--brand)">${esc(t.invoice)}</b><div class="muted">${esc(clientById(t.client)?.name || "-")} · ${fmtDate(t.date)}</div></div><b class="num" style="color:var(--red)">${money(t.balanceApi ?? balanceTx(t))}</b></div>`).join("") : `<div class="empty" style="padding:16px">Semua piutang sudah lunas!</div>`}
+  </div>`;
+}
+
+function dashboard() {
+  const t = totals();
+  const tx = [...data.tx].sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const recent = (apiDashboard?.recent_transactions?.length ? apiDashboard.recent_transactions : tx).slice(0, 5);
+  const statuses = {
+    lunas: tx.filter((x) => (x.balanceApi ?? balanceTx(x)) <= 0).length,
+    sebagian: tx.filter((x) => { const b = x.balanceApi ?? balanceTx(x), p = x.paidApi ?? paidTx(x.id); return b > 0 && p > 0; }).length,
+    belum: tx.filter((x) => (x.paidApi ?? paidTx(x.id)) <= 0 && (x.balanceApi ?? balanceTx(x)) > 0).length
+  };
+  const totalStatus = statuses.lunas + statuses.sebagian + statuses.belum || 1;
+  const pctPaid = t.total ? Math.round((t.paid / t.total) * 100) : 0;
+  const pctBal = t.total ? Math.round((t.balance / t.total) * 100) : 0;
+
+  const range = state.dashboardRange || "14", now = new Date();
+  const dateKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const labelDate = (d) => d.toLocaleDateString("id-ID", { day: "2-digit", month: "short" }).replace(/\./g, "");
+  const txRows = tx.map((x) => ({ x, date: String(x.date || "").slice(0, 10) })).filter((r) => /^\d{4}-\d{2}-\d{2}$/.test(r.date));
+  const addPoint = (label, total, paid, key) => ({ key, label, total, paid, balance: Math.max(total - paid, 0) });
+
+  let chartData = [];
+  if (["7", "14", "30"].includes(range)) {
+    const days = Number(range), keys = [];
+    for (let i = days - 1; i >= 0; i--) { const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i); keys.push({ key: dateKey(d), label: labelDate(d) }); }
+    chartData = keys.map((m) => { const rows = txRows.filter((r) => r.date === m.key); const total = rows.reduce((a, r) => a + (r.x.totalApi ?? totalTx(r.x)), 0); const ids = new Set(rows.map((r) => r.x.id)); const paid = data.payments.filter((p) => ids.has(p.trx)).reduce((a, p) => a + Number(p.amount || 0), 0); return addPoint(m.label, total, paid, m.key); }).filter((m) => m.total > 0 || m.paid > 0);
+  } else {
+    const months = range === "all" ? Array.from(new Set(txRows.map((r) => r.date.slice(0, 7)))).sort() : Array.from({ length: range === "3m" ? 3 : 6 }, (_, i) => { const d = new Date(now.getFullYear(), now.getMonth() - (range === "3m" ? 2 : 5) + i, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; });
+    chartData = months.map((key) => { const rows = txRows.filter((r) => r.date.slice(0, 7) === key); const total = rows.reduce((a, r) => a + (r.x.totalApi ?? totalTx(r.x)), 0); const ids = new Set(rows.map((r) => r.x.id)); const paid = data.payments.filter((p) => ids.has(p.trx)).reduce((a, p) => a + Number(p.amount || 0), 0); const [yy, mm] = key.split("-").map(Number); return addPoint(new Date(yy, mm - 1, 1).toLocaleDateString("id-ID", { month: "short", year: "2-digit" }).replace(/\./g, ""), total, paid, key); }).filter((m) => m.total > 0 || m.paid > 0);
+  }
+  if (!chartData.length) chartData = [addPoint("Kosong", 0, 0, "none")];
+  chartPointsCache = chartData;
+
+  const maxBar = Math.max(1, ...chartData.map((x) => x.total)) * 1.15;
+  const maxIdx = chartData.reduce((best, cur, i, arr) => cur.total > arr[best].total ? i : best, 0);
+  const chartW = 580, chartH = 220, left = 48, right = 18, top = 16, bottom = 30, plotW = chartW - left - right, plotH = chartH - top - bottom;
+  const slotW = plotW / chartData.length, bw = Math.min(48, Math.max(20, slotW * 0.62));
+  const cxBar = (i) => left + slotW * i + slotW / 2, yBar = (v) => top + plotH - (v / maxBar) * plotH;
+
+  const hatchDefs = `<defs><pattern id="hatchSoft" width="8" height="8" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse"><rect width="8" height="8" fill="var(--chart-bar-soft)"/><line x1="0" y1="0" x2="0" y2="8" stroke="rgba(237,11,104,0.22)" stroke-width="3"/></pattern><pattern id="hatchActive" width="8" height="8" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse"><rect width="8" height="8" fill="var(--chart-bar-active)"/><line x1="0" y1="0" x2="0" y2="8" stroke="rgba(255,255,255,0.16)" stroke-width="3"/></pattern></defs>`;
+  const grid = [1, 0.75, 0.5, 0.25, 0].map((v) => { const yy = top + plotH - v * plotH; return `<line class="chart-grid" x1="${left}" x2="${chartW - right}" y1="${yy}" y2="${yy}"/><text class="chart-axis" x="${left - 8}" y="${yy + 4}" text-anchor="end">${moneyCompact(maxBar * v)}</text>`; }).join("");
+  const bars = chartData.map((m, i) => {
+    const yy = yBar(m.total), hh = Math.max(4, top + plotH - yy), isMax = i === maxIdx;
+    return `<rect x="${cxBar(i) - bw / 2}" y="${yy}" width="${bw}" height="${hh}" rx="8" fill="${isMax ? "url(#hatchActive)" : "url(#hatchSoft)"}"/><text class="chart-axis" x="${cxBar(i)}" y="${chartH - 8}" text-anchor="middle" style="${isMax ? "font-weight:700;fill:var(--ink)" : ""}">${esc(m.label)}</text><rect class="chart-hit" x="${cxBar(i) - slotW / 2}" y="${top}" width="${slotW}" height="${plotH}" onmouseenter="showChartTip(${i},event)" onmousemove="showChartTip(${i},event)" onmouseleave="hideChartTip()" onclick="showChartTip(${i},event)"/>`;
+  }).join("");
+
+  const lunasAmt = tx.filter((x) => (x.balanceApi ?? balanceTx(x)) <= 0).reduce((a, x) => a + (x.totalApi ?? totalTx(x)), 0);
+  const segAmt = tx.filter((x) => { const b = x.balanceApi ?? balanceTx(x), p = x.paidApi ?? paidTx(x.id); return b > 0 && p > 0; }).reduce((a, x) => a + (x.totalApi ?? totalTx(x)), 0);
+  const belAmt = tx.filter((x) => (x.paidApi ?? paidTx(x.id)) <= 0).reduce((a, x) => a + (x.totalApi ?? totalTx(x)), 0);
+  const sumTot = Math.max(1, lunasAmt + segAmt + belAmt);
+  const wBel = Math.max(8, Math.round((belAmt / sumTot) * 100)), wSeg = Math.max(8, Math.round((segAmt / sumTot) * 100)), wLun = Math.max(8, 100 - wBel - wSeg);
+
+  const ticks = 18, activeTicks = Math.round((pctPaid / 100) * ticks);
+  const gaugeSvg = Array.from({ length: ticks }, (_, i) => {
+    const rad = ((180 - (i / (ticks - 1)) * 180) * Math.PI) / 180;
+    const x1 = 110 + 68 * Math.cos(rad), y1 = 108 - 68 * Math.sin(rad), x2 = 110 + 88 * Math.cos(rad), y2 = 108 - 88 * Math.sin(rad);
+    return `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${i < activeTicks ? "#ed0b68" : "var(--seg-gray)"}" stroke-width="8" stroke-linecap="round"/>`;
+  }).join("");
+
+  return `<div class="dashboard-shell">
+    <div class="fiscalis-kpis">
+      <div class="fkpi hero" onclick="go('transactions')">
+        <div class="fkpi-top"><div class="fkpi-icon">${dashIcon("piutang")}</div><div><div class="fkpi-label">Total Piutang</div><div class="fkpi-val-row"><span class="fkpi-value num">${money(t.total)}</span><span class="fkpi-pill">↗ ${tx.length} Nota</span></div></div></div>
+        <div class="fkpi-foot"><span>Seluruh tagihan tercatat</span><span>↗</span></div>
+      </div>
+      <div class="fkpi" onclick="go('payments')">
+        <div class="fkpi-top"><div class="fkpi-icon dark-pink">${dashIcon("pembayaran")}</div><div><div class="fkpi-label">Total Pembayaran</div><div class="fkpi-val-row"><span class="fkpi-value num">${money(t.paid)}</span><span class="fkpi-pill green">↗ ${pctPaid}%</span></div></div></div>
+        <div class="fkpi-foot"><span><strong>${data.payments.length}</strong> pembayaran masuk</span><span>↗</span></div>
+      </div>
+      <div class="fkpi" onclick="go('transactions')">
+        <div class="fkpi-top"><div class="fkpi-icon orange">${dashIcon("sisa")}</div><div><div class="fkpi-label">Sisa Piutang</div><div class="fkpi-val-row"><span class="fkpi-value num">${money(t.balance)}</span><span class="fkpi-pill orange">${pctBal}%</span></div></div></div>
+        <div class="fkpi-foot"><span><strong>${statuses.belum + statuses.sebagian}</strong> nota belum lunas</span><span>↗</span></div>
+      </div>
+      <div class="fkpi" onclick="go('clients')">
+        <div class="fkpi-top"><div class="fkpi-icon purple">${dashIcon("client")}</div><div><div class="fkpi-label">Client Aktif</div><div class="fkpi-val-row"><span class="fkpi-value num">${t.clients}</span><span class="fkpi-pill pink">Aktif</span></div></div></div>
+        <div class="fkpi-foot"><span>Pelanggan terdaftar</span><span>↗</span></div>
+      </div>
+    </div>
+
+    <div class="dashboard-main-grid">
+      <div class="dashboard-card">
+        <div class="dashboard-card-head">
+          <h3>Volume Piutang</h3>
+          <select class="dashboard-select" aria-label="Rentang waktu" onchange="state.dashboardRange=this.value;render()">
+            <option value="7" ${range === "7" ? "selected" : ""}>7 Hari</option>
+            <option value="14" ${range === "14" ? "selected" : ""}>14 Hari</option>
+            <option value="30" ${range === "30" ? "selected" : ""}>30 Hari</option>
+            <option value="3m" ${range === "3m" ? "selected" : ""}>3 Bulan</option>
+            <option value="6m" ${range === "6m" ? "selected" : ""}>6 Bulan</option>
+            <option value="all" ${range === "all" ? "selected" : ""}>Semua</option>
+          </select>
+        </div>
+        <div class="head-big-num"><span class="big num">${money(t.total)}</span><span class="fkpi-pill green">↗ ${pctPaid}% tertagih</span></div>
+        <div class="chart-wrap"><div class="chart-stage"><div id="chartTooltip" class="chart-tooltip"></div><svg class="chart-svg" viewBox="0 0 ${chartW} ${chartH}" preserveAspectRatio="xMidYMid meet">${hatchDefs}${grid}${bars}</svg></div></div>
+      </div>
+
+      <div class="dashboard-card">
+        <div class="dashboard-card-head"><h3>Ringkasan Finansial</h3><button type="button" class="btn ghost sm" onclick="go('payments')">Detail</button></div>
+        <div class="head-big-num"><span class="big num">${money(t.balance)}</span><span class="muted">sisa piutang</span></div>
+        <div class="fin-summary-body">
+          <div class="seg-bar">
+            <div class="seg-block" style="width:${wBel}%;background:repeating-linear-gradient(45deg,#ed0b68,#ed0b68 6px,#ff4d94 6px,#ff4d94 10px)"></div>
+            <div class="seg-block" style="width:${wSeg}%;background:repeating-linear-gradient(45deg,#4d0a27,#4d0a27 6px,#6e1139 6px,#6e1139 10px)"></div>
+            <div class="seg-block" style="width:${wLun}%;background:var(--seg-gray)"></div>
+          </div>
+          <div class="seg-metrics">
+            <div class="seg-metric"><div class="dot-label"><span class="dot" style="background:#ed0b68"></span>Belum Lunas</div><div class="val num">${moneyCompact(belAmt)}</div><div class="pct">${Math.round((belAmt / sumTot) * 100)}%</div></div>
+            <div class="seg-metric"><div class="dot-label"><span class="dot" style="background:#4d0a27"></span>Sebagian</div><div class="val num">${moneyCompact(segAmt)}</div><div class="pct">${Math.round((segAmt / sumTot) * 100)}%</div></div>
+            <div class="seg-metric"><div class="dot-label"><span class="dot" style="background:var(--seg-gray)"></span>Lunas</div><div class="val num">${moneyCompact(lunasAmt)}</div><div class="pct">${Math.round((lunasAmt / sumTot) * 100)}%</div></div>
+          </div>
+          <button type="button" class="btn ghost" style="width:100%" onclick="go('transactions')">Lihat semua transaksi →</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="dashboard-bottom-grid">
+      <div class="dashboard-card">
+        <div class="dashboard-card-head"><h3>Riwayat Transaksi</h3><button type="button" class="btn ghost sm" onclick="go('transactions')">Lihat Semua</button></div>
+        <div class="cardbody" style="padding-top:6px">
+          <div class="table-mobile-hidden"><table class="table"><thead><tr><th>Client / Invoice</th><th class="right">Nilai</th><th>Tanggal</th><th>Status</th></tr></thead><tbody>${recent.length ? recent.map((x) => { const c = clientById(x.client), init = (c?.name || "?").slice(0, 2).toUpperCase(), tot = x.totalApi ?? totalTx(x), bal = x.balanceApi ?? balanceTx(x), st = x.statusApi || (bal <= 0 ? "LUNAS" : (x.paidApi ?? paidTx(x.id)) > 0 ? "DIBAYAR SEBAGIAN" : "BELUM BAYAR"); return `<tr class="clickable" onclick="openTrx('${x.id}')"><td><div style="display:flex;align-items:center;gap:10px"><span class="history-avatar">${esc(init)}</span><div><b>${esc(c?.name || "-")}</b><div class="muted">${esc(x.invoice)}</div></div></div></td><td class="right"><b>${money(tot)}</b></td><td class="muted">${fmtDate(x.date)}</td><td>${badge(st)}</td></tr>`; }).join("") : `<tr><td colspan="4" class="empty">Belum ada transaksi.</td></tr>`}</tbody></table></div>
+          <div class="mobile-list">${recent.map((x) => { const c = clientById(x.client), tot = x.totalApi ?? totalTx(x), bal = x.balanceApi ?? balanceTx(x), st = x.statusApi || (bal <= 0 ? "LUNAS" : (x.paidApi ?? paidTx(x.id)) > 0 ? "DIBAYAR SEBAGIAN" : "BELUM BAYAR"); return `<div class="mobile-data-card" onclick="openTrx('${x.id}')"><div class="mobile-data-top"><div><div class="mobile-data-title">${esc(c?.name || "-")}</div><div class="mobile-data-sub">${esc(x.invoice)} · ${fmtDate(x.date)}</div></div>${badge(st)}</div><div class="mobile-data-grid"><div><span>Total</span><b>${money(tot)}</b></div><div><span>Sisa</span><b>${money(bal)}</b></div></div></div>`; }).join("")}</div>
+        </div>
+      </div>
+
+      <div class="dashboard-card">
+        <div class="dashboard-card-head"><h3>Rasio Tertagih</h3><span class="badge green">${tx.length} Nota</span></div>
+        <div class="gauge-body">
+          <svg class="gauge-svg" viewBox="0 0 220 125">${gaugeSvg}<text x="110" y="92" text-anchor="middle" style="font-size:24px;font-weight:700;fill:var(--ink)">${pctPaid}%</text><text x="110" y="112" text-anchor="middle" style="font-size:11px;fill:var(--muted)">Tertagih dari total</text></svg>
+          <div class="gauge-legend">
+            <div class="gauge-row"><span class="gl"><span class="gd" style="background:#ed0b68"></span>Belum Lunas (${statuses.belum})</span><b>${Math.round((statuses.belum / totalStatus) * 100)}%</b></div>
+            <div class="gauge-row"><span class="gl"><span class="gd" style="background:#f59e0b"></span>Dibayar Sebagian (${statuses.sebagian})</span><b>${Math.round((statuses.sebagian / totalStatus) * 100)}%</b></div>
+            <div class="gauge-row"><span class="gl"><span class="gd" style="background:var(--green)"></span>Lunas (${statuses.lunas})</span><b>${Math.round((statuses.lunas / totalStatus) * 100)}%</b></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+
+/* =========================
+ * PAGES (CLIENTS, TRX, PAYMENTS, ACCOUNTS ATM, PRODUCTS ILLUS, USERS)
+ * ========================= */
+function clientsPage() {
+  if (state.clientId) return clientDetail(state.clientId);
+  const q = (document.getElementById("clientSearch")?.value || "").toLowerCase();
+  return `<div class="toolbar"><div class="filter-pills">${[["ALL", "Semua Client"], ["UNPAID", "Ada Piutang"], ["LUNAS", "Lunas"]].map(([k, l]) => `<button type="button" class="pill-btn ${state.clientFilter === k ? "active" : ""}" onclick="state.clientFilter='${k}';render()">${l}</button>`).join("")}</div><div class="actions"><div class="search"><span class="sico">⌕</span><input id="clientSearch" value="${esc(q)}" oninput="filterClients()" placeholder="Cari client / PIC / HP..."></div><button type="button" class="btn primary" onclick="openClientModal()">+ Tambah Client</button></div></div>
+  <div class="card"><div class="cardbody" id="clientTable">${clientRows(filterClientsList(q))}</div></div>`;
+}
+function filterClientsList(q) {
+  return data.clients.filter((c) => {
+    if (q && !(c.name + " " + c.pic + " " + c.phone).toLowerCase().includes(q)) return false;
+    if (state.clientFilter === "ALL") return true;
+    const bal = data.tx.filter((t) => t.client === c.id).reduce((a, t) => a + balanceTx(t), 0);
+    return state.clientFilter === "UNPAID" ? bal > 0 : bal <= 0;
+  });
+}
+function clientRow(c) {
+  const tx = data.tx.filter((t) => t.client === c.id), tot = tx.reduce((a, t) => a + totalTx(t), 0), bal = tx.reduce((a, t) => a + balanceTx(t), 0);
+  const status = bal > 0 ? badge(tx.some((t) => paidTx(t.id) > 0) ? "DIBAYAR SEBAGIAN" : "BELUM BAYAR") : badge("LUNAS");
+  const action = session.role === "admin" ? `<td class="right" style="white-space:nowrap" onclick="event.stopPropagation()"><button type="button" class="btn ghost sm" onclick="openClientModal('${c.id}')">Edit</button> <button type="button" class="btn danger sm" onclick="deleteClient('${c.id}')">Hapus</button></td>` : "";
+  return `<tr class="clickable" onclick="openClient('${c.id}')"><td><b>${esc(c.name)}</b><div class="muted">${esc(c.id)}</div></td><td>${esc(c.pic || "-")}</td><td>${esc(c.phone || "-")}</td><td class="right">${money(tot)}</td><td class="right"><b>${money(bal)}</b></td><td>${status}</td>${action}</tr>`;
+}
+function clientRows(arr) {
+  if (!arr.length) return `<div class="empty">Client tidak ditemukan.</div>`;
+  const head = session.role === "admin" ? `<th class="right">Aksi</th>` : "";
+  const mobile = arr.map((c) => { const tx = data.tx.filter((t) => t.client === c.id), tot = tx.reduce((a, t) => a + totalTx(t), 0), bal = tx.reduce((a, t) => a + balanceTx(t), 0); const actions = session.role === "admin" ? `<div class="actions" onclick="event.stopPropagation()"><button type="button" class="btn ghost sm" onclick="openClientModal('${c.id}')">Edit</button><button type="button" class="btn danger sm" onclick="deleteClient('${c.id}')">Hapus</button></div>` : ""; return `<div class="mobile-data-card" onclick="openClient('${c.id}')"><div class="mobile-data-top"><div style="min-width:0"><div class="mobile-data-title ellipsis">${esc(c.name)}</div><div class="mobile-data-sub ellipsis">${esc(c.pic || "-")} · ${esc(c.phone || "-")}</div></div>${actions}</div><div class="mobile-data-grid"><div><span>Total Piutang</span><b>${money(tot)}</b></div><div><span>Sisa Piutang</span><b>${money(bal)}</b></div></div></div>`; }).join("");
+  return `<div class="table-mobile-hidden"><table class="table"><thead><tr><th>Client</th><th>PIC</th><th>Kontak</th><th class="right">Total</th><th class="right">Sisa</th><th>Status</th>${head}</tr></thead><tbody>${arr.map(clientRow).join("")}</tbody></table></div><div class="mobile-list">${mobile}</div>`;
+}
+function filterClients() { const q = (document.getElementById("clientSearch")?.value || "").toLowerCase(); document.getElementById("clientTable").innerHTML = clientRows(filterClientsList(q)); }
+
+function clientDetail(id) {
+  const c = clientById(id), tx = data.tx.filter((t) => t.client === id).sort((a, b) => b.date.localeCompare(a.date));
+  const total = tx.reduce((a, t) => a + totalTx(t), 0), paid = tx.reduce((a, t) => a + paidTx(t.id), 0), credit = tx.reduce((a, t) => a + Math.max(0, paidTx(t.id) - totalTx(t)), 0);
+  return `<div class="pagehead"><button type="button" class="btn ghost" onclick="state.clientId=null;render()">← Kembali</button><div class="actions"><button type="button" class="btn primary" onclick="openClientPaymentPicker('${id}')">+ Pembayaran</button><button type="button" class="btn secondary" onclick="openTrxModal('${id}')">+ Piutang</button></div></div>
+  <div class="card"><div class="cardbody"><div class="clienthero"><div><div class="clientname">${esc(c.name)} <span class="badge green">Aktif</span></div><div class="muted" style="margin-top:6px">${esc(c.pic || "-")} · ${esc(c.phone || "-")} · ${esc(c.address || "-")}</div></div><div class="right"><div class="muted">Sisa Piutang</div><div class="num" style="font-size:24px;font-weight:700;color:var(--red)">${money(Math.max(0, total - paid))}</div>${credit ? `<div class="muted" style="margin-top:4px">Saldo Lebih ${money(credit)}</div>` : ""}</div></div>
+  <div class="mini-grid"><div class="mini"><div class="muted">Total Piutang</div><div class="v num">${money(total)}</div></div><div class="mini"><div class="muted">Total Dibayar</div><div class="v num" style="color:var(--green)">${money(paid)}</div></div><div class="mini"><div class="muted">Transaksi</div><div class="v num">${tx.length}</div></div></div></div></div>
+  <div class="card" style="margin-top:16px"><div class="cardhead"><h2>Riwayat Transaksi</h2></div><div class="cardbody">${tx.length ? `<div class="table-mobile-hidden"><table class="table"><thead><tr><th>No. Transaksi</th><th>Tanggal</th><th>Keterangan</th><th class="right">Total</th><th class="right">Sisa</th><th>Status</th></tr></thead><tbody>${tx.map((t) => `<tr class="clickable" onclick="openTrx('${t.id}')"><td><b style="color:var(--brand)">${esc(t.invoice)}</b></td><td>${fmtDate(t.date)}</td><td>${esc(t.note || "-")}</td><td class="right">${money(totalTx(t))}</td><td class="right">${money(balanceTx(t))}</td><td>${badge(statusTx(t))}</td></tr>`).join("")}</tbody></table></div><div class="mobile-list">${tx.map((t) => `<div class="mobile-data-card" onclick="openTrx('${t.id}')"><div class="mobile-data-top"><div><div class="mobile-data-title">${esc(t.invoice)}</div><div class="mobile-data-sub">${fmtDate(t.date)} · ${esc(t.note || "-")}</div></div>${badge(statusTx(t))}</div><div class="mobile-data-grid"><div><span>Total</span><b>${money(totalTx(t))}</b></div><div><span>Sisa</span><b>${money(balanceTx(t))}</b></div></div></div>`).join("")}</div>` : `<div class="empty">Belum ada transaksi.</div>`}</div></div>`;
+}
+
+function filterTxList(q) {
+  return [...data.tx].sort((a, b) => b.date.localeCompare(a.date)).filter((t) => {
+    if (q && !(t.invoice + " " + t.note + " " + (clientById(t.client)?.name || "")).toLowerCase().includes(q)) return false;
+    if (state.trxFilter === "ALL") return true;
+    const bal = t.balanceApi ?? balanceTx(t), paid = t.paidApi ?? paidTx(t.id);
+    if (state.trxFilter === "LUNAS") return bal <= 0;
+    if (state.trxFilter === "SEBAGIAN") return bal > 0 && paid > 0;
+    if (state.trxFilter === "BELUM") return paid <= 0 && bal > 0;
+    return true;
+  });
+}
+function transactionsPage() {
+  return `<div class="toolbar"><div class="filter-pills">${[["ALL", "Semua"], ["BELUM", "Belum Bayar"], ["SEBAGIAN", "Sebagian"], ["LUNAS", "Lunas"]].map(([k, l]) => `<button type="button" class="pill-btn ${state.trxFilter === k ? "active" : ""}" onclick="state.trxFilter='${k}';render()">${l}</button>`).join("")}</div><div class="actions"><div class="search"><span class="sico">⌕</span><input id="trxSearch" oninput="filterTx()" placeholder="Cari invoice / client..."></div><button type="button" class="btn primary" onclick="openTrxModal()">+ Buat Piutang</button></div></div>
+  <div class="card"><div class="cardbody" id="trxTable">${txListHtml(filterTxList(""))}</div></div>`;
+}
+function txListHtml(arr) {
+  if (!arr.length) return `<div class="empty">Transaksi tidak ditemukan.</div>`;
+  const desktop = `<div class="table-mobile-hidden"><table class="table"><thead><tr><th>No. Transaksi</th><th>Client</th><th>Tanggal</th><th>Keterangan</th><th class="right">Total</th><th class="right">Sisa</th><th>Status</th><th>Diinput</th></tr></thead><tbody>${arr.map((t) => { const c = clientById(t.client), tot = t.totalApi ?? totalTx(t), bal = t.balanceApi ?? balanceTx(t), st = t.statusApi || statusTx(t); return `<tr class="clickable" onclick="openTrx('${t.id}')"><td><b style="color:var(--brand)">${esc(t.invoice)}</b></td><td>${esc(c?.name || "-")}</td><td>${fmtDate(t.date)}</td><td>${esc(t.note || "-")}</td><td class="right">${money(tot)}</td><td class="right"><b>${money(bal)}</b></td><td>${badge(st)}</td><td>${esc(userDisplayName(t.createdBy))}</td></tr>`; }).join("")}</tbody></table></div>`;
+  const mobile = `<div class="mobile-list">${arr.map((t) => { const c = clientById(t.client), tot = t.totalApi ?? totalTx(t), bal = t.balanceApi ?? balanceTx(t), st = t.statusApi || statusTx(t); return `<div class="mobile-data-card" onclick="openTrx('${t.id}')"><div class="mobile-data-top"><div><div class="mobile-data-title">${esc(t.invoice)}</div><div class="mobile-data-sub">${esc(c?.name || "-")} · ${fmtDate(t.date)}</div></div>${badge(st)}</div><div class="mobile-data-grid"><div><span>Total</span><b>${money(tot)}</b></div><div><span>Sisa</span><b>${money(bal)}</b></div></div></div>`; }).join("")}</div>`;
+  return desktop + mobile;
+}
+function filterTx() { const q = (document.getElementById("trxSearch")?.value || "").toLowerCase(); document.getElementById("trxTable").innerHTML = txListHtml(filterTxList(q)); }
+
+function paymentsPage() {
+  const ps = [...data.payments].sort((a, b) => b.date.localeCompare(a.date)).filter((p) => state.payFilter === "ALL" || p.method === state.payFilter);
+  const desktop = ps.length ? `<div class="table-mobile-hidden"><table class="table"><thead><tr><th>Tanggal</th><th>Transaksi</th><th>Client</th><th>Jenis</th><th>Metode</th><th class="right">Nominal</th><th>Bukti</th><th>Input</th></tr></thead><tbody>${ps.map((p) => { const t = txById(p.trx), c = clientById(t?.client); return `<tr><td>${fmtDate(p.date)}</td><td><button type="button" style="border:0;background:none;color:var(--brand);font-weight:600;padding:0" onclick="openTrx('${p.trx}')">${esc(t?.invoice || p.trx)}</button></td><td>${esc(c?.name || "-")}</td><td><b>${esc(p.type || "Pembayaran")}</b></td><td>${esc(p.method)}</td><td class="right"><b>${money(p.amount)}</b></td><td>${p.proof ? `<button type="button" class="btn ghost sm" onclick="viewProof('${esc(p.proof)}')">📷 Lihat</button>` : "-"}</td><td>${esc(userDisplayName(p.by))}</td></tr>`; }).join("")}</tbody></table></div>` : `<div class="empty">Belum ada pembayaran.</div>`;
+  const mobile = ps.length ? `<div class="mobile-list">${ps.map((p) => { const t = txById(p.trx), c = clientById(t?.client), bal = t ? balanceTx(t) : 0, st = t ? statusTx(t) : "-"; return `<div class="mobile-data-card" onclick="openTrx('${p.trx}')"><div class="mobile-data-top"><div><div class="mobile-data-title">${esc(t?.invoice || p.trx)}</div><div class="mobile-data-sub">${esc(c?.name || "-")} · ${esc(p.method)}</div></div>${badge(st)}</div><div class="mobile-data-grid"><div><span>Nominal Bayar</span><b style="color:var(--green)">${money(p.amount)}</b></div><div><span>Sisa Nota</span><b>${money(bal)}</b></div></div></div>`; }).join("")}</div>` : "";
+  return `<div class="toolbar"><div class="filter-pills">${[["ALL", "Semua Metode"], ["Transfer", "Transfer"], ["Cash", "Cash"]].map(([k, l]) => `<button type="button" class="pill-btn ${state.payFilter === k ? "active" : ""}" onclick="state.payFilter='${k}';render()">${l}</button>`).join("")}</div><span class="muted">Transfer: Admin &amp; User · Cash: Admin</span></div>
+  <div class="card"><div class="cardbody">${desktop}${mobile}</div></div>`;
+}
+
+function accountsPage() {
+  const admin = session.role === "admin";
+  const cards = data.accounts.map((a, idx) => {
+    const b = String(a.bank || "").toLowerCase(), cls = b.includes("bca") ? "bca" : b.includes("bri") ? "bri" : "alt";
+    const formattedNum = String(a.number || "").replace(/(.{4})/g, "$1 ").trim();
+    return `<div class="atm-card ${cls}">
+      <div class="atm-top"><span class="atm-bank">${esc(a.bank)}</span><span class="atm-status">${esc(a.status)}</span></div>
+      <div class="atm-chip-row"><svg width="36" height="26" viewBox="0 0 36 26" fill="none"><rect x="1" y="1" width="34" height="24" rx="5" fill="#fbbf24" fill-opacity=".85" stroke="#fde68a"/><path d="M1 10h34M12 1v24M24 1v24" stroke="#92400e" stroke-opacity=".55"/></svg><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.75)" stroke-width="2" stroke-linecap="round"><path d="M8.5 16.5a5 5 0 0 1 0-9"/><path d="M12 19a8.5 8.5 0 0 1 0-14"/><path d="M15.5 21.5a12 12 0 0 1 0-19"/></svg></div>
+      <div class="atm-number">${esc(formattedNum)}</div>
+      <div class="atm-bottom"><div><div class="atm-owner-lbl">Pemilik Rekening</div><div class="atm-owner">${esc(a.owner)}</div></div><span style="font-size:11px;opacity:.75">Invoice #${idx + 1}</span></div>
+    </div>`;
+  }).join("");
+  const addCard = admin ? `<button type="button" class="atm-add-card" onclick="openAccountModal()"><div><div style="font-size:24px;font-weight:700;margin-bottom:4px">+</div><b>Tambah Rekening ATM</b><div class="muted">Rekening aktif untuk invoice</div></div></button>` : "";
+  return `<div class="pagehead"><div><h2>Rekening Pembayaran</h2><div class="muted">Kartu rekening tujuan transfer yang tampil di invoice</div></div>${admin ? `<button type="button" class="btn primary" onclick="openAccountModal()">+ Rekening</button>` : ""}</div><div class="atm-grid">${cards}${addCard}</div>`;
+}
+
+function productsPage() {
+  const admin = session.role === "admin";
+  const cards = (data.products || []).map((p) => `<div class="product-card">
+    <div class="product-illus"><span class="product-cat-pill">${esc(p.cat || "Produk")}</span>${productIllustration(p.cat, p.name)}</div>
+    <div class="product-body"><div><div class="product-title">${esc(p.name)}</div><div class="muted">Satuan: ${esc(p.unit)}</div></div><div class="product-price-row"><div class="product-price num">${money(p.price)}</div>${admin ? `<button type="button" class="btn secondary sm" onclick="openProductEditModal('${esc(p.id)}')">Edit Harga</button>` : ""}</div></div>
+  </div>`).join("");
+  return `<div class="pagehead"><div><h2>Produk / Jasa</h2><div class="muted">Katalog item untuk mempercepat input rincian piutang</div></div>${admin ? `<button type="button" class="btn primary" onclick="openProductModal()">+ Produk / Jasa</button>` : ""}</div>${(data.products || []).length ? `<div class="product-grid">${cards}</div>` : `<div class="card"><div class="empty">Belum ada produk / jasa.</div></div>`}`;
+}
+
+function usersPage() {
+  const rows = data.users.map((u) => `<tr><td><b>${esc(u.name)}</b></td><td>${esc(u.username)}</td><td>${esc(u.email || "-")}</td><td>${esc(u.role)}</td><td><span class="badge ${String(u.status).toLowerCase() === "aktif" ? "green" : "red"}">${esc(u.status)}</span></td></tr>`).join("");
+  const mobile = data.users.map((u) => `<div class="mobile-data-card"><div class="mobile-data-top"><div><div class="mobile-data-title">${esc(u.name)}</div><div class="mobile-data-sub">${esc(u.email || u.username || "-")}</div></div><span class="badge ${String(u.status).toLowerCase() === "aktif" ? "green" : "red"}">${esc(u.status)}</span></div><div class="mobile-data-grid"><div><span>Username</span><b>${esc(u.username)}</b></div><div><span>Role</span><b>${esc(u.role)}</b></div></div></div>`).join("");
+  return `<div class="pagehead"><div><h2>Manajemen User</h2><div class="muted">Kelola akun login dan hak akses Admin / User</div></div><button type="button" class="btn primary" onclick="openUserModal()">+ Tambah User</button></div><div class="card"><div class="cardbody">${data.users.length ? `<div class="table-mobile-hidden"><table class="table"><thead><tr><th>Nama</th><th>Username</th><th>Email</th><th>Role</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table></div><div class="mobile-list">${mobile}</div>` : `<div class="empty">Belum ada user.</div>`}</div></div>`;
+}
+
+/* =========================
+ * AUTH (SUPABASE)
+ * ========================= */
+function openTrx(id) { state.trxId = id; state.modal = "trx"; render(); }
+function openClient(id) { state.clientId = id; state.page = "clients"; render(); }
+function go(p) { state.page = p; state.clientId = null; state.trxId = null; state.modal = null; state.notifOpen = false; render(); }
+async function logout() { if (sb) { try { await sb.auth.signOut(); } catch (e) { console.error(e); } } authUser = null; session = null; state.page = "dashboard"; state.modal = null; render(); }
+
+function renderLogin() {
+  document.getElementById("root").innerHTML = `<div style="min-height:100vh;display:grid;place-items:center;padding:20px;position:relative;background:var(--bg)">
+    <div style="position:absolute;top:16px;right:16px">${themeButtonHtml()}</div>
+    <div class="card" style="width:min(400px,100%);padding:28px">
+      <div style="text-align:center;margin-bottom:22px"><div class="brandmark" style="width:56px;height:56px;margin:0 auto 10px"><img src="assets/logo.webp" alt="INDOMEDIA" width="56" height="56"></div><h1 style="margin:0;font-size:20px">INDOMEDIA</h1><p style="margin:3px 0;color:var(--brand);font-size:11px;font-weight:700;letter-spacing:2px">PIUTANG</p></div>
+      <div class="field" style="margin-bottom:12px"><label for="lu">Email</label><input id="lu" type="email" placeholder="admin@email.com" autocomplete="username"></div>
+      <div class="field" style="margin-bottom:12px"><label for="lp">Password</label><input id="lp" type="password" placeholder="Password" autocomplete="current-password" onkeydown="if(event.key==='Enter')login()"></div>
+      <button type="button" id="loginBtn" class="btn primary" style="width:100%;margin-top:6px" onclick="login()">Masuk</button>
+      <div id="loginerr" style="color:var(--red);background:var(--red-soft);padding:10px;border-radius:8px;font-size:12px;margin-top:10px;display:none"></div>
+      <div class="hint">Login menggunakan <b>Supabase Auth</b>.</div>
+    </div>
+  </div>`;
+}
+async function login() {
+  if (!SUPABASE_ENABLED || !sb) return toast("Supabase belum dikonfigurasi");
+  const email = document.getElementById("lu").value.trim(), password = document.getElementById("lp").value;
+  if (!email || !password) return showLoginError("Email dan password wajib diisi.");
+  const btn = document.getElementById("loginBtn"); if (btn) { btn.disabled = true; btn.textContent = "Memproses..."; }
+  try {
+    const { data, error } = await sb.auth.signInWithPassword({ email, password }); if (error) throw error;
+    authUser = data.user; await loadAuthProfile();
+    if (!session) throw new Error("Akun berhasil login, tetapi belum terhubung ke data User.");
+    state.page = "dashboard"; render();
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    loadFromApi();
+  } catch (e) { console.error(e); showLoginError(e.message || "Login gagal."); }
+  finally { if (btn) { btn.disabled = false; btn.textContent = "Masuk"; } }
+}
+function showLoginError(msg) { const e = document.getElementById("loginerr"); if (e) { e.textContent = msg; e.style.display = "block"; } else toast(msg); }
+async function loadAuthProfile() {
+  session = null; if (!authUser) return;
+  const { data, error } = await sb.from("users").select("user_id,username,nama,role,status").eq("auth_user_id", authUser.id).maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error("Akun Auth belum dihubungkan ke users.auth_user_id.");
+  if (String(data.status).toLowerCase() !== "aktif") throw new Error("User tidak aktif.");
+  session = { id: data.user_id, name: data.nama, role: data.role, username: data.username };
+}
+async function restoreAuth() {
+  if (!SUPABASE_ENABLED || !sb) { render(); return; }
+  const { data: { session: s } } = await sb.auth.getSession();
+  if (!s) { render(); return; }
+  authUser = s.user;
+  try { await loadAuthProfile(); if (session) { render(); requestAnimationFrame(() => requestAnimationFrame(() => loadFromApi())); return; } }
+  catch (e) { console.error(e); await sb.auth.signOut(); }
+  render();
+}
+
+/* =========================
+ * MODALS & SUPABASE CRUD
+ * ========================= */
+function closeModal() { state.modal = null; state.clientEditId = null; state.editId = null; state.productEditId = null; render(); }
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && state.modal) closeModal(); });
+document.addEventListener("click", (e) => { if (e.target.classList?.contains("modal") && e.target.classList?.contains("open")) closeModal(); });
+
+function modalHtml() {
+  if (!state.modal) return "";
+  if (state.modal === "trx") return trxModal();
+  if (state.modal === "newtrx") return trxFormModal();
+  if (state.modal === "payment") return paymentModal();
+  if (state.modal === "client-payment-picker") return clientPaymentPicker();
+  if (state.modal === "client") return clientModal();
+  if (state.modal === "account") return accountModal();
+  if (state.modal === "product" || state.modal === "product-edit") return productModal();
+  if (state.modal === "user") return userModal();
+  return "";
+}
+
+function trxModal() {
+  const t = txById(state.trxId), c = clientById(t.client), ps = data.payments.filter((p) => p.trx === t.id);
+  return `<div class="modal open" role="dialog" aria-modal="true"><div class="modalbox">
+    <div class="modalhead"><div><b>${esc(t.invoice)}</b><div class="muted">${esc(c?.name || "-")} · ${fmtDate(t.date)}</div></div><button type="button" class="close" onclick="closeModal()">×</button></div>
+    <div class="modalbody">
+      <div style="display:flex;justify-content:space-between;gap:15px;align-items:flex-start"><div><div class="muted">Keterangan</div><b>${esc(t.note || "-")}</b></div><div class="right">${badge(statusTx(t))}<div class="num" style="font-size:22px;font-weight:700;margin-top:6px">${money(balanceTx(t))}</div><div class="muted">sisa</div></div></div>
+      <div class="tabs" style="margin-top:16px"><button type="button" class="tab ${state.detailTab === "detail" ? "active" : ""}" onclick="state.detailTab='detail';render()">Rincian Barang</button><button type="button" class="tab ${state.detailTab === "pay" ? "active" : ""}" onclick="state.detailTab='pay';render()">Pembayaran (${ps.length})</button></div>
+      ${state.detailTab === "detail" ? `
+        <div class="trx-items-desktop"><table class="table"><thead><tr><th>No</th><th>Barang/Jasa</th><th>Spesifikasi</th><th class="right">Qty</th><th class="right">Harga</th><th class="right">Diskon</th><th class="right">Subtotal</th></tr></thead><tbody>${(t.items || []).map((i, n) => `<tr><td>${n + 1}</td><td>${esc(i.name)}</td><td>${esc(i.spec)}</td><td class="right">${i.qty} ${esc(i.unit)}</td><td class="right">${money(i.price)}</td><td class="right">${i.discount || 0}%</td><td class="right"><b>${money(i.qty * i.price * (1 - (i.discount || 0) / 100))}</b></td></tr>`).join("")}</tbody></table></div>
+        <div class="trx-items-mobile">${(t.items || []).map((i, n) => `<div class="mobile-data-card"><div class="mobile-data-top"><b>${n + 1}. ${esc(i.name)}</b><b>${money(i.qty * i.price * (1 - (i.discount || 0) / 100))}</b></div><div class="mobile-data-sub">${esc(i.spec || "-")}</div><div class="mobile-data-grid"><div><span>Qty</span><b>${i.qty} ${esc(i.unit)}</b></div><div><span>Harga</span><b>${money(i.price)}</b></div></div></div>`).join("")}</div>
+        <div class="summary"><div class="summarybox"><div class="sumline"><span>Total</span><b>${money(totalTx(t))}</b></div><div class="sumline"><span>Sudah dibayar</span><b style="color:var(--green)">${money(paidTx(t.id))}</b></div><div class="sumline total"><span>Sisa</span><span style="color:var(--red)">${money(balanceTx(t))}</span></div></div></div>
+        <div class="actions no-print" style="margin-top:16px"><button type="button" class="btn ghost" onclick="printInvoice('${t.id}')">🖨 Print / PDF</button>${(session.role === "admin" || balanceTx(t) > 0) ? `<button type="button" class="btn primary" onclick="openPayment('${t.id}')">+ Pembayaran</button>` : ""}${session.role === "admin" || t.createdBy === session.id ? `<button type="button" class="btn ghost" onclick="openTrxModal('${t.client}','${t.id}')">Edit</button>` : ""}</div>
+      ` : `
+        <div>${ps.length ? ps.map((p) => `<div style="padding:12px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;display:flex;justify-content:space-between;gap:10px"><div><b>${esc(p.type || "Pembayaran")}</b><div class="muted">${esc(p.method)} · ${fmtDate(p.date)}${p.note ? ` · ${esc(p.note)}` : ""}</div>${p.proof ? `<button type="button" class="btn ghost sm" style="margin-top:6px" onclick="viewProof('${esc(p.proof)}')">📷 Lihat bukti</button>` : (p.method === "Transfer" ? `<button type="button" class="btn ghost sm" style="margin-top:6px" onclick="uploadProof('${p.id}','${p.trx}')">📎 Upload bukti</button>` : "")}</div><b class="num" style="color:var(--green);white-space:nowrap">${money(p.amount)}</b></div>`).join("") : `<div class="empty">Belum ada pembayaran.</div>`}</div>
+        <div class="summary"><div class="summarybox"><div class="sumline total"><span>Total dibayar</span><span style="color:var(--green)">${money(paidTx(t.id))}</span></div></div></div>
+        <div class="actions no-print" style="margin-top:16px"><button type="button" class="btn ghost" onclick="printInvoice('${t.id}')">🖨 Print / PDF</button>${balanceTx(t) > 0 ? `<button type="button" class="btn primary" onclick="openPayment('${t.id}')">+ Pembayaran</button>` : ""}</div>
+      `}
+    </div>
+  </div></div>`;
+}
+
+function openTrxModal(clientId = "", editId = "") { state.modal = "newtrx"; state.clientId = clientId || state.clientId; state.editId = editId; render(); }
+function trxFormModal() {
+  const editing = state.editId ? txById(state.editId) : null, cId = editing?.client || state.clientId || data.clients[0]?.id;
+  const items = editing ? editing.items : [{ name: "", spec: "", qty: 1, unit: "Pcs", price: 0, discount: 0 }];
+  const prodOpts = (data.products || []).map((p) => `<option value="${esc(p.id)}">${esc(p.name)} (${money(p.price)}/${esc(p.unit)})</option>`).join("");
+  return `<div class="modal open" role="dialog" aria-modal="true"><div class="modalbox">
+    <div class="modalhead"><div><b>${editing ? "Edit Piutang" : "Buat Piutang"}</b><div class="muted">Rincian barang / jasa</div></div><button type="button" class="close" onclick="closeModal()">×</button></div>
+    <div class="modalbody">
+      <div class="formgrid">
+        <div class="field"><label for="fdate">Tanggal</label><input id="fdate" type="date" value="${editing?.date || new Date().toISOString().slice(0, 10)}"></div>
+        <div class="field"><label for="fclient">Client</label><select id="fclient">${data.clients.filter((c) => c.active).map((c) => `<option value="${c.id}" ${c.id === cId ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></div>
+        <div class="field"><label for="finvoice">Nomor Transaksi</label><input id="finvoice" value="${editing?.invoice || nextInvoice()}" readonly></div>
+        <div class="field"><label for="faccount">Rekening di Invoice</label><select id="faccount">${data.accounts.filter((a) => a.status === "Aktif").map((a) => `<option value="${a.id}" ${(editing?.account || data.accounts[0]?.id) === a.id ? "selected" : ""}>${esc(a.bank)} - ${esc(a.number)} (a.n. ${esc(a.owner)})</option>`).join("")}</select></div>
+        <div class="field full"><label for="fnote">Keterangan</label><input id="fnote" value="${esc(editing?.note || "")}"></div>
+      </div>
+      <div style="margin-top:16px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px"><b style="font-size:13px">Rincian Barang / Jasa</b><div class="actions">${(data.products || []).length ? `<select onchange="addProductItem(this)" style="border:1px solid var(--line-strong);border-radius:7px;padding:6px 9px;font-size:12px;background:var(--surface)"><option value="">+ Pilih Master Produk...</option>${prodOpts}</select>` : ""}<button type="button" class="btn secondary sm" onclick="addItemRow()">+ Item Kosong</button></div></div>
+        <div id="items">${items.map((i, n) => itemEditor(i, n)).join("")}</div>
+      </div>
+      <div class="summary"><div class="summarybox"><div class="sumline total"><span>Total</span><span id="formTotal">${money(items.reduce((a, i) => a + i.qty * i.price * (1 - (i.discount || 0) / 100), 0))}</span></div></div></div>
+      <div class="actions no-print" style="justify-content:flex-end;margin-top:16px"><button type="button" class="btn ghost" onclick="closeModal()">Batal</button><button type="button" id="saveTrxBtn" class="btn primary" onclick="saveTrx()">Simpan Piutang</button></div>
+    </div>
+  </div></div>`;
+}
+function addProductItem(sel) { const p = (data.products || []).find((x) => String(x.id) === String(sel.value)); sel.value = ""; if (!p) return; const box = document.getElementById("items"); if (box.children.length === 1 && !box.children[0].querySelector(".iname")?.value.trim()) box.innerHTML = ""; box.insertAdjacentHTML("beforeend", itemEditor({ name: p.name, spec: "", qty: 1, unit: p.unit || "Pcs", price: p.price || 0, discount: 0 }, box.children.length)); calcForm(); }
+function itemEditor(i, n) { const sub = (Number(i.qty) || 0) * (Number(i.price) || 0) * (1 - (Number(i.discount) || 0) / 100); return `<div class="itemrow" data-i="${n}"><div><label style="font-size:10.5px;color:var(--muted)">Barang/Jasa</label><input class="iname" value="${esc(i.name)}" placeholder="Banner"></div><div><label style="font-size:10.5px;color:var(--muted)">Spesifikasi</label><input class="ispec" value="${esc(i.spec)}" placeholder="3 × 1 m"></div><div><label style="font-size:10.5px;color:var(--muted)">Qty</label><input class="iqty" type="number" min="0" value="${i.qty}"></div><div><label style="font-size:10.5px;color:var(--muted)">Satuan</label><input class="iunit" value="${esc(i.unit)}"></div><div><label style="font-size:10.5px;color:var(--muted)">Harga</label><input class="iprice" type="number" min="0" value="${i.price}"></div><div><label style="font-size:10.5px;color:var(--muted)">Diskon %</label><input class="idiscount" type="number" min="0" max="100" value="${i.discount || 0}"></div><div class="isubtotal"><label style="font-size:10.5px;color:var(--muted)">Subtotal</label><div class="item-subtotal">${money(sub)}</div></div><button type="button" class="remove" onclick="this.parentElement.remove();calcForm()">×</button></div>`; }
+function addItemRow() { const box = document.getElementById("items"); box.insertAdjacentHTML("beforeend", itemEditor({ name: "", spec: "", qty: 1, unit: "Pcs", price: 0, discount: 0 }, box.children.length)); calcForm(); }
+document.addEventListener("input", (e) => { if (e.target.closest("#items")) calcForm(); });
+function calcForm() { let sum = 0; document.querySelectorAll(".itemrow").forEach((r) => { const q = +r.querySelector(".iqty").value || 0, p = +r.querySelector(".iprice").value || 0, d = +r.querySelector(".idiscount").value || 0; const sub = q * p * (1 - d / 100); sum += sub; const se = r.querySelector(".item-subtotal"); if (se) se.textContent = money(sub); }); const e = document.getElementById("formTotal"); if (e) e.textContent = money(sum); }
+function collectItems() { return [...document.querySelectorAll(".itemrow")].map((r) => ({ name: r.querySelector(".iname").value.trim(), spec: r.querySelector(".ispec").value.trim(), qty: +r.querySelector(".iqty").value || 0, unit: r.querySelector(".iunit").value.trim() || "Pcs", price: +r.querySelector(".iprice").value || 0, discount: +r.querySelector(".idiscount").value || 0 })).filter((i) => i.name && i.qty > 0); }
+function nextInvoice() { const d = new Date().toISOString().slice(0, 10).replaceAll("-", ""); const n = data.tx.filter((t) => t.date === new Date().toISOString().slice(0, 10)).length + 1; return `INV-${d}-${String(n).padStart(3, "0")}`; }
+async function saveTrx() {
+  if (!SUPABASE_ENABLED) return toast("Isi Supabase config dulu.");
+  const items = collectItems(); if (!items.length) return toast("Minimal 1 item harus diisi.");
+  const obj = { id: state.editId, client: document.getElementById("fclient").value, date: document.getElementById("fdate").value, invoice: document.getElementById("finvoice").value, note: document.getElementById("fnote").value.trim(), account: document.getElementById("faccount").value, items };
+  const btn = document.getElementById("saveTrxBtn"); if (btn) { btn.disabled = true; btn.textContent = "Menyimpan..."; }
+  try { const result = await saveToSupabaseTransaction(obj); state.modal = null; state.editId = null; await loadFromApi(true); toast(result.edited ? "✓ Transaksi diperbarui di Supabase" : "✓ Piutang masuk Supabase"); }
+  catch (e) { console.error(e); toast("Gagal simpan piutang: " + e.message); }
+  finally { if (btn) { btn.disabled = false; btn.textContent = "Simpan Piutang"; } }
+}
+
+function openPayment(id) { state.trxId = id; state.modal = "payment"; render(); }
+function paymentModal() {
+  const t = txById(state.trxId);
+  return `<div class="modal open" role="dialog" aria-modal="true"><div class="modalbox">
+    <div class="modalhead"><div><b>Input Pembayaran</b><div class="muted">${esc(t.invoice)} · Sisa ${money(balanceTx(t))}</div></div><button type="button" class="close" onclick="state.modal='trx';render()">×</button></div>
+    <div class="modalbody">
+      <div class="formgrid">
+        <div class="field"><label for="pdate">Tanggal</label><input id="pdate" type="date" value="${new Date().toISOString().slice(0, 10)}"></div>
+        <div class="field"><label for="pamount">Nominal</label><input id="pamount" type="number" min="1" max="${balanceTx(t)}" placeholder="Nominal pembayaran"></div>
+        <div class="field"><label for="ptype">Jenis Pembayaran</label><select id="ptype" onchange="togglePaymentType()"><option>DP / Uang Muka</option><option selected>Pembayaran</option><option>Pelunasan</option></select><div id="paytypehint" class="muted" style="margin-top:5px">Pembayaran biasa tidak boleh melebihi sisa piutang.</div></div>
+        <div class="field"><label for="pmethod">Metode Pembayaran</label><select id="pmethod" onchange="toggleProof()"><option>Transfer</option>${session.role === "admin" ? `<option>Cash</option>` : ""}</select></div>
+        <div class="field"><label for="prekening">Rekening Tujuan</label><select id="prekening">${data.accounts.filter((a) => a.status.toLowerCase() === "aktif").map((a) => `<option value="${esc(a.id)}" ${a.id === t.account ? "selected" : ""}>${esc(a.bank)} - ${esc(a.number)} · a.n. ${esc(a.owner)}</option>`).join("")}</select></div>
+        <div class="field"><label for="pproof">Bukti Transfer (maks. 3 MB)</label><input id="pproof" type="file" accept=".jpg,.jpeg,.png,.pdf" onchange="previewProof(event)"><div id="proofname" class="muted" style="margin-top:5px"></div></div>
+        <div class="field full"><label for="pnote">Catatan</label><input id="pnote" placeholder="DP / Pelunasan / keterangan"></div>
+      </div>
+      <div class="hint">Bukti transfer disimpan di Supabase Storage secara private.</div>
+      <div class="actions" style="justify-content:flex-end"><button type="button" class="btn ghost" onclick="state.modal='trx';render()">Batal</button><button type="button" id="savePayBtn" class="btn primary" onclick="savePayment()">Simpan Pembayaran</button></div>
+    </div>
+  </div></div>`;
+}
+function togglePaymentType() { const type = document.getElementById("ptype")?.value, amt = document.getElementById("pamount"), t = txById(state.trxId), hint = document.getElementById("paytypehint"); if (!amt) return; if (type === "DP / Uang Muka") { amt.removeAttribute("max"); if (hint) hint.textContent = "DP boleh lebih dari total nota."; } else { amt.max = balanceTx(t); if (hint) hint.textContent = type === "Pelunasan" ? "Pelunasan harus sama dengan sisa piutang." : "Pembayaran biasa tidak boleh melebihi sisa piutang."; } }
+function toggleProof() { const m = document.getElementById("pmethod").value; document.getElementById("pproof").disabled = m === "Cash"; const r = document.getElementById("prekening"); if (r) r.disabled = m === "Cash"; if (m === "Cash") { document.getElementById("pproof").value = ""; if (r) r.value = ""; } else if (r && !r.value) { const a = data.accounts.find((a) => a.status.toLowerCase() === "aktif"); if (a) r.value = a.id; } }
+function previewProof(e) { const f = e.target.files[0]; if (!f) return; if (f.size > 3 * 1024 * 1024) { e.target.value = ""; return toast("Bukti maksimal 3 MB."); } document.getElementById("proofname").textContent = f.name; }
+async function savePayment() {
+  const t = txById(state.trxId), amt = +document.getElementById("pamount").value; if (!amt) return toast("Nominal wajib diisi.");
+  const method = document.getElementById("pmethod").value, type = document.getElementById("ptype").value;
+  if (method === "Cash" && session.role !== "admin") return toast("Cash hanya Admin.");
+  if (type === "Pelunasan" && amt !== balanceTx(t)) return toast("Pelunasan harus sama dengan sisa: " + money(balanceTx(t)));
+  if (type !== "DP / Uang Muka" && amt > balanceTx(t)) return toast("Nominal melebihi sisa piutang.");
+  const btn = document.getElementById("savePayBtn"); if (btn) { btn.disabled = true; btn.textContent = "Menyimpan..."; }
+  try { await savePaymentToSupabase(t, amt, method, type, document.getElementById("pnote").value.trim()); const over = type === "DP / Uang Muka" && amt > balanceTx(t); state.modal = null; await loadFromApi(true); toast(over ? "✓ DP tersimpan · Kelebihan jadi saldo client" : "✓ Pembayaran masuk Supabase"); }
+  catch (e) { toast("Gagal simpan pembayaran: " + e.message); }
+  finally { if (btn) { btn.disabled = false; btn.textContent = "Simpan Pembayaran"; } }
+}
+
+function openClientPaymentPicker(clientId) { state.clientPaymentClientId = clientId; state.modal = "client-payment-picker"; state.clientPaymentAmount = ""; render(); }
+function clientPaymentRows(clientId, amount) {
+  const tx = data.tx.filter((t) => t.client === clientId && balanceTx(t) > 0).sort((a, b) => a.date.localeCompare(b.date) || String(a.invoice).localeCompare(String(b.invoice)));
+  let remaining = Math.max(0, Number(amount) || 0);
+  return tx.map((t) => { const bal = Number(balanceTx(t) || 0); const alloc = Math.min(remaining, bal); remaining -= alloc; return { t, bal, alloc }; });
+}
+function clientPaymentPicker() {
+  const id = state.clientPaymentClientId, c = clientById(id), total = data.tx.filter((t) => t.client === id).reduce((n, t) => n + balanceTx(t), 0);
+  const amount = Number(state.clientPaymentAmount) || 0, rows = clientPaymentRows(id, amount), allocated = rows.reduce((n, r) => n + r.alloc, 0), after = Math.max(0, total - allocated);
+  const rowHtml = rows.length ? rows.map((r) => `<div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:7px;background:${r.alloc > 0 ? "var(--brand-soft)" : "var(--surface)"}"><div><b>${esc(r.t.invoice)}</b><div class="muted">${fmtDate(r.t.date)} · ${esc(r.t.note || "")}</div></div><div class="right"><div class="muted">Sisa ${money(r.bal)}</div><b style="color:${r.alloc >= r.bal ? "var(--green)" : "var(--orange)"}">${r.alloc > 0 ? money(r.alloc) : "-"}</b></div></div>`).join("") : `<div class="empty">Tidak ada nota yang masih memiliki sisa piutang.</div>`;
+  return `<div class="modal open" role="dialog" aria-modal="true"><div class="modalbox">
+    <div class="modalhead"><div><b>Pembayaran Client</b><div class="muted">${esc(c?.name || "")}</div></div><button type="button" class="close" onclick="closeModal()">×</button></div>
+    <div class="modalbody">
+      <div class="formgrid" style="margin-bottom:12px"><div class="hint" style="margin:0"><div class="muted">Total Sisa Piutang</div><b class="num" style="font-size:18px">${money(total)}</b></div><div class="hint" style="margin:0"><div class="muted">Sisa Setelah Bayar</div><b class="num" style="font-size:18px;color:${after === 0 ? "var(--green)" : "var(--red)"}">${money(after)}</b></div></div>
+      <div class="formgrid">
+        <div class="field"><label for="cpmdate">Tanggal</label><input id="cpmdate" type="date" value="${new Date().toISOString().slice(0, 10)}"></div>
+        <div class="field"><label for="cpamount">Nominal Pembayaran</label><input id="cpamount" type="number" min="1" max="${total}" value="${amount || ""}" placeholder="Masukkan nominal" onchange="state.clientPaymentAmount=this.value;render()"></div>
+        <div class="field"><label for="cpmethod">Metode</label><select id="cpmethod" onchange="toggleClientPaymentProof()"><option>Transfer</option>${session.role === "admin" ? `<option>Cash</option>` : ""}</select></div>
+        <div class="field"><label for="cprekening">Rekening Tujuan</label><select id="cprekening">${data.accounts.filter((a) => a.status.toLowerCase() === "aktif").map((a) => `<option value="${esc(a.id)}">${esc(a.bank)} - ${esc(a.number)} · a.n. ${esc(a.owner)}</option>`).join("")}</select></div>
+        <div class="field"><label for="cpproof">Bukti Transfer (maks. 3 MB)</label><input id="cpproof" type="file" accept=".jpg,.jpeg,.png,.pdf" onchange="previewClientProof(event)"><div id="cpproofname" class="muted" style="margin-top:5px"></div></div>
+        <div class="field"><label for="cpnote">Catatan</label><input id="cpnote" placeholder="Keterangan pembayaran"></div>
+      </div>
+      <div class="hint"><b>Alokasi otomatis:</b> Dialokasikan dari invoice <b>tertua ke terbaru</b>.</div>
+      <div style="margin-top:10px">${rowHtml}</div>
+      <div class="actions" style="justify-content:flex-end;margin-top:16px"><button type="button" class="btn ghost" onclick="closeModal()">Batal</button><button type="button" id="saveClientPayBtn" class="btn primary" onclick="saveClientPayment()" ${!amount || amount > total || allocated <= 0 ? "disabled" : ""}>Simpan Pembayaran</button></div>
+    </div>
+  </div></div>`;
+}
+function toggleClientPaymentProof() { const m = document.getElementById("cpmethod")?.value, file = document.getElementById("cpproof"), r = document.getElementById("cprekening"); if (m === "Cash") { if (file) { file.value = ""; file.disabled = true; } if (r) { r.value = ""; r.disabled = true; } } else { if (file) file.disabled = false; if (r) { r.disabled = false; if (!r.value) { const a = data.accounts.find((a) => a.status.toLowerCase() === "aktif"); if (a) r.value = a.id; } } } }
+function previewClientProof(e) { const f = e.target.files[0]; if (!f) return; if (f.size > 3 * 1024 * 1024) { e.target.value = ""; return toast("Bukti maksimal 3 MB."); } document.getElementById("cpproofname").textContent = f.name; }
+async function saveClientPayment() {
+  const clientId = state.clientPaymentClientId, amount = Number(document.getElementById("cpamount")?.value || 0), c = clientById(clientId);
+  if (!clientId || !c) return toast("Client tidak ditemukan."); if (!amount) return toast("Nominal wajib diisi.");
+  const rows = clientPaymentRows(clientId, amount), allocated = rows.reduce((n, r) => n + r.alloc, 0), total = rows.reduce((n, r) => n + r.bal, 0);
+  if (amount > total) return toast("Nominal melebihi total sisa piutang: " + money(total));
+  if (allocated !== amount) return toast("Nominal belum dapat dialokasikan penuh.");
+  const method = document.getElementById("cpmethod").value; if (method === "Cash" && session.role !== "admin") return toast("Cash hanya Admin.");
+  const date = document.getElementById("cpmdate")?.value || new Date().toISOString().slice(0, 10), note = document.getElementById("cpnote").value.trim(), rekeningId = method === "Transfer" ? (document.getElementById("cprekening")?.value || "") : "";
+  if (method === "Transfer" && !rekeningId) return toast("Rekening tujuan wajib dipilih.");
+  const file = document.getElementById("cpproof")?.files?.[0]; if (file && file.size > 3 * 1024 * 1024) return toast("Bukti maksimal 3 MB.");
+  const allocations = rows.filter((r) => r.alloc > 0), batchId = makeId(); let proofPath = "";
+  const btn = document.getElementById("saveClientPayBtn"); if (btn) { btn.disabled = true; btn.textContent = "Menyimpan..."; }
+  try {
+    if (method === "Transfer" && file) { const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_"); proofPath = `${clientId}/${batchId}-${safeName}`; const { error: upErr } = await sb.storage.from("bukti-pembayaran").upload(proofPath, file, { upsert: false, contentType: file.type || undefined }); if (upErr) throw new Error("Upload bukti gagal: " + upErr.message); }
+    const paymentRows = allocations.map((r) => ({ payment_id: makeId(), trx_id: r.t.id, tanggal: date, nominal: r.alloc, metode: method, jenis: "Pembayaran", rekening_id: rekeningId || null, bukti: proofPath, keterangan: note, created_by: session.id }));
+    const { error: e } = await sb.from("payments").insert(paymentRows); if (e) throw e;
+    if (method === "Transfer" && rekeningId) { for (const r of allocations) { const { error: te } = await sb.from("transactions").update({ rekening_id: rekeningId }).eq("trx_id", r.t.id); if (te) throw te; } }
+    state.modal = null; state.clientPaymentAmount = ""; await loadFromApi(true); toast(`✓ Pembayaran ${money(amount)} dialokasikan ke ${allocations.length} invoice.`);
+  } catch (e) { if (proofPath) await sb.storage.from("bukti-pembayaran").remove([proofPath]); toast("Gagal simpan pembayaran: " + e.message); }
+  finally { if (btn) { btn.disabled = false; btn.textContent = "Simpan Pembayaran"; } }
+}
+
+function openClientModal(id = "") { if (id && session.role !== "admin") return toast("Edit client hanya untuk Admin."); state.clientEditId = id || null; state.modal = "client"; render(); }
+function clientModal() { const c = state.clientEditId ? clientById(state.clientEditId) : null, editing = !!c; return `<div class="modal open" role="dialog" aria-modal="true"><div class="modalbox"><div class="modalhead"><b>${editing ? "Edit Client" : "Tambah Client"}</b><button type="button" class="close" onclick="closeModal()">×</button></div><div class="modalbody"><div class="formgrid"><div class="field full"><label for="cn">Nama Client</label><input id="cn" value="${esc(c?.name || "")}"></div><div class="field"><label for="cp">PIC / Kontak</label><input id="cp" value="${esc(c?.pic || "")}"></div><div class="field"><label for="ct">No. HP</label><input id="ct" value="${esc(c?.phone || "")}"></div><div class="field full"><label for="ca">Alamat</label><input id="ca" value="${esc(c?.address || "")}"></div></div><div class="actions" style="justify-content:flex-end;margin-top:16px"><button type="button" class="btn ghost" onclick="closeModal()">Batal</button><button type="button" id="saveClientBtn" class="btn primary" onclick="saveClient()">${editing ? "Simpan Perubahan" : "Simpan"}</button></div></div></div></div>`; }
+async function saveClientToSupabase() {
+  const name = document.getElementById("cn").value.trim(); if (!name) throw new Error("Nama client wajib diisi.");
+  const payload = { nama_client: name, pic: document.getElementById("cp").value.trim(), no_hp: document.getElementById("ct").value.trim(), alamat: document.getElementById("ca").value.trim() };
+  if (state.clientEditId) { const { error } = await sb.from("clients").update(payload).eq("client_id", state.clientEditId); if (error) throw error; return "edit"; }
+  const id = "CL-" + Date.now().toString().slice(-6); const { error } = await sb.from("clients").insert({ client_id: id, ...payload, status: "Aktif" }); if (error) throw error; return "add";
+}
+async function saveClient() {
+  if (!SUPABASE_ENABLED) return toast("Isi Supabase config dulu.");
+  const editing = !!state.clientEditId; if (editing && session.role !== "admin") return toast("Edit client hanya Admin.");
+  const btn = document.getElementById("saveClientBtn"); if (btn) { btn.disabled = true; btn.textContent = "Menyimpan..."; }
+  try { const mode = await saveClientToSupabase(); state.modal = null; state.clientEditId = null; await loadFromApi(true); toast(mode === "edit" ? "✓ Client diperbarui" : "✓ Client masuk Supabase"); }
+  catch (e) { toast("Gagal: " + e.message); }
+  finally { if (btn) { btn.disabled = false; btn.textContent = editing ? "Simpan Perubahan" : "Simpan"; } }
+}
+async function deleteClient(id) {
+  if (session.role !== "admin") return toast("Hapus client hanya untuk Admin.");
+  const c = clientById(id); if (!c) return;
+  const txCount = data.tx.filter((t) => t.client === id).length;
+  if (txCount > 0) return toast("Client tidak bisa dihapus karena sudah memiliki " + txCount + " transaksi.");
+  if (!confirm(`Hapus client "${c.name}"?`)) return;
+  try { const { error } = await sb.from("clients").delete().eq("client_id", id); if (error) throw error; await loadFromApi(true); toast("✓ Client dihapus"); }
+  catch (e) { toast("Gagal hapus client: " + e.message); }
+}
+
+function openAccountModal() { state.modal = "account"; render(); }
+function accountModal() { return `<div class="modal open" role="dialog" aria-modal="true"><div class="modalbox"><div class="modalhead"><b>Tambah Rekening</b><button type="button" class="close" onclick="closeModal()">×</button></div><div class="modalbody"><div class="formgrid"><div class="field"><label for="ab">Bank</label><input id="ab" placeholder="BCA / BRI"></div><div class="field"><label for="an">Nomor Rekening</label><input id="an"></div><div class="field full"><label for="ao">Nama Pemilik</label><input id="ao" value="INDOMEDIA"></div></div><div class="actions" style="justify-content:flex-end;margin-top:16px"><button type="button" class="btn ghost" onclick="closeModal()">Batal</button><button type="button" id="saveAccBtn" class="btn primary" onclick="saveAccount()">Simpan</button></div></div></div></div>`; }
+async function saveAccount() {
+  if (!SUPABASE_ENABLED) return toast("Isi Supabase config dulu.");
+  const btn = document.getElementById("saveAccBtn"); if (btn) { btn.disabled = true; btn.textContent = "Menyimpan..."; }
+  try { const { error } = await sb.from("accounts").insert({ rekening_id: "R" + Date.now().toString().slice(-8), bank: document.getElementById("ab").value.trim(), nomor_rekening: document.getElementById("an").value.trim(), nama_pemilik: document.getElementById("ao").value.trim(), status: "Aktif" }); if (error) throw error; state.modal = null; await loadFromApi(true); toast("✓ Rekening masuk Supabase"); }
+  catch (e) { toast("Gagal: " + e.message); }
+  finally { if (btn) { btn.disabled = false; btn.textContent = "Simpan"; } }
+}
+
+function openProductModal() { if (session.role !== "admin") return toast("Hanya Admin."); state.modal = "product"; state.productEditId = null; render(); }
+function openProductEditModal(id) { if (session.role !== "admin") return toast("Hanya Admin."); state.modal = "product-edit"; state.productEditId = id; render(); }
+function productModal() { const edit = state.modal === "product-edit", p = edit ? (data.products || []).find((x) => String(x.id) === String(state.productEditId)) : null; return `<div class="modal open" role="dialog" aria-modal="true"><div class="modalbox"><div class="modalhead"><b>${edit ? "Update Harga Produk / Jasa" : "Tambah Produk / Jasa"}</b><button type="button" class="close" onclick="closeModal()">×</button></div><div class="modalbody">${edit ? `<div class="field"><label>Nama</label><input value="${esc(p?.name || "")}" disabled></div><div class="field" style="margin-top:12px"><label for="pp">Harga Default</label><input id="pp" type="number" value="${Number(p?.price) || 0}" min="0"></div>` : `<div class="formgrid"><div class="field"><label for="pn">Nama</label><input id="pn"></div><div class="field"><label for="pu">Satuan</label><input id="pu" value="Pcs"></div><div class="field"><label for="pc">Kategori</label><input id="pc" placeholder="Outdoor / Offset / Sticker"></div><div class="field"><label for="pp">Harga Default</label><input id="pp" type="number" min="0"></div></div>`}<div class="actions" style="justify-content:flex-end;margin-top:16px"><button type="button" class="btn ghost" onclick="closeModal()">Batal</button><button type="button" id="saveProdBtn" class="btn primary" onclick="${edit ? "updateProductPrice()" : "saveProduct()"}">${edit ? "Update Harga" : "Simpan"}</button></div></div></div></div>`; }
+async function saveProduct() {
+  if (!SUPABASE_ENABLED) return toast("Isi Supabase config dulu."); if (session.role !== "admin") return toast("Hanya Admin.");
+  const btn = document.getElementById("saveProdBtn"); if (btn) { btn.disabled = true; btn.textContent = "Menyimpan..."; }
+  try { const { error } = await sb.from("products").insert({ product_id: "P" + Date.now().toString().slice(-8), nama: document.getElementById("pn").value.trim(), satuan: document.getElementById("pu").value.trim(), kategori: document.getElementById("pc").value.trim(), harga_default: +document.getElementById("pp").value || 0 }); if (error) throw error; state.modal = null; await loadFromApi(true); toast("✓ Produk masuk Supabase"); }
+  catch (e) { toast("Gagal: " + e.message); }
+  finally { if (btn) { btn.disabled = false; btn.textContent = "Simpan"; } }
+}
+async function updateProductPrice() {
+  if (!SUPABASE_ENABLED) return toast("Isi Supabase config dulu."); if (session.role !== "admin") return toast("Hanya Admin.");
+  const id = state.productEditId, price = +document.getElementById("pp").value || 0; if (price < 0) return toast("Harga tidak boleh negatif.");
+  const btn = document.getElementById("saveProdBtn"); if (btn) { btn.disabled = true; btn.textContent = "Menyimpan..."; }
+  try { const { error } = await sb.from("products").update({ harga_default: price }).eq("product_id", id); if (error) throw error; state.modal = null; state.productEditId = null; await loadFromApi(true); toast("✓ Harga produk diperbarui"); }
+  catch (e) { toast("Gagal update: " + e.message); }
+  finally { if (btn) { btn.disabled = false; btn.textContent = "Update Harga"; } }
+}
+
+function openUserModal() { state.modal = "user"; render(); }
+function userModal() { return `<div class="modal open" role="dialog" aria-modal="true"><div class="modalbox"><div class="modalhead"><b>Tambah User</b><button type="button" class="close" onclick="closeModal()">×</button></div><div class="modalbody"><div class="formgrid"><div class="field"><label for="un">Nama</label><input id="un"></div><div class="field"><label for="uu">Username</label><input id="uu"></div><div class="field"><label for="ue">Email Login</label><input id="ue" type="email"></div><div class="field"><label for="up">Password</label><input id="up" type="password"></div><div class="field"><label for="ur">Role</label><select id="ur"><option value="user">User</option><option value="admin">Admin</option></select></div><div class="field"><label for="us">Status</label><select id="us"><option value="Aktif">Aktif</option><option value="Nonaktif">Nonaktif</option></select></div></div><div class="actions" style="justify-content:flex-end;margin-top:16px"><button type="button" class="btn ghost" onclick="closeModal()">Batal</button><button type="button" id="saveUserBtn" class="btn primary" onclick="saveUser()">Buat User</button></div></div></div></div>`; }
+async function saveUser() {
+  if (!SUPABASE_ENABLED) return toast("Isi Supabase config dulu."); if (session.role !== "admin") return toast("Hanya Admin.");
+  const u = document.getElementById("uu").value.trim(), name = document.getElementById("un").value.trim(), email = document.getElementById("ue").value.trim(), password = document.getElementById("up").value, role = document.getElementById("ur").value, status = document.getElementById("us").value;
+  if (!name || !u || !email || !password) return toast("Semua field wajib diisi."); if (password.length < 8) return toast("Password minimal 8 karakter.");
+  const btn = document.getElementById("saveUserBtn"); if (btn) { btn.disabled = true; btn.textContent = "Membuat..."; }
+  try {
+    const { data: { session: authSession }, error: sessionError } = await sb.auth.getSession();
+    if (sessionError || !authSession?.access_token) throw new Error("Sesi Admin tidak ditemukan.");
+    const { data, error } = await sb.functions.invoke("create-user", { body: { name, username: u, email, password, role, status }, headers: { Authorization: `Bearer ${authSession.access_token}` } });
+    if (error) { let msg = error.message || "Gagal membuat User."; try { const body = await error.context?.json(); if (body?.error) msg = body.error; } catch (_) {} throw new Error(msg); }
+    if (!data?.ok) throw new Error(data?.error || "Gagal membuat User.");
+    state.modal = null; await loadFromApi(true); toast("✓ User + akun login berhasil dibuat");
+  } catch (e) { console.error(e); toast("Gagal: " + (e.message || "Tidak dapat membuat User.")); }
+  finally { if (btn) { btn.disabled = false; btn.textContent = "Buat User"; } }
+}
+
+function printInvoice(id) {
+  const t = txById(id), c = clientById(t.client), acc = data.accounts.find((a) => a.id === t.account), paid = paidTx(id);
+  const w = window.open("", "_blank"); if (!w) return;
+  const items = (t.items || []).map((i, n) => `<tr><td>${n + 1}</td><td><b>${esc(i.name)}</b></td><td>${esc(i.spec || "-")}</td><td class="r">${i.qty} ${esc(i.unit)}</td><td class="r">${money(i.price)}</td><td class="r">${i.discount || 0}%</td><td class="r"><b>${money(i.qty * i.price * (1 - (i.discount || 0) / 100))}</b></td></tr>`).join("");
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(t.invoice)}</title><style>*{box-sizing:border-box}body{margin:0;background:#eef1f6;font-family:Arial,Helvetica,sans-serif;color:#111}.page{width:210mm;min-height:297mm;margin:0 auto;background:#fff}.invoice{background:#fff;padding:34px 38px;min-height:297mm}.invoicehead{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #182033;padding-bottom:17px}.invoice-logo{width:76px;height:76px;object-fit:contain;margin-right:13px}.invoice-brand{display:flex;align-items:center}.invoice h2{margin:0 0 3px;font-size:25px}.muted{color:#687286;font-size:10px}.brand-sub{font-size:10px;color:#687286;letter-spacing:1.6px;text-transform:uppercase}.invoice-meta{text-align:right}.invoice-meta .label{font-size:10px;color:#7a8498;letter-spacing:1.3px}.invoice-meta .no{font-size:15px;font-weight:800;margin-top:3px}.invoice-meta .date{font-size:11px;color:#657084;margin-top:2px}.invoice-info{display:flex;justify-content:space-between;gap:24px;margin-top:20px}.invoice-info .to{font-size:12px;line-height:1.45}.invoice-info .to-label{font-size:10px;font-weight:800;color:#7a8498;text-transform:uppercase;letter-spacing:1px;margin-bottom:3px}.invoice table{width:100%;border-collapse:collapse;margin-top:22px;font-size:11px}.invoice thead th{padding:9px 8px;background:#f7f8fb;border-top:1px solid #e2e6ee;border-bottom:1px solid #dfe4ed;color:#5e687c;font-size:10px;text-transform:uppercase}.invoice th,.invoice td{padding:10px 8px;border-bottom:1px solid #e8ebf1;text-align:left}.r{text-align:right!important}.invoice .totals{margin-left:auto;width:285px;margin-top:18px}.line{display:flex;justify-content:space-between;padding:5px 0;font-size:11px;color:#555f72}.line b{color:#111}.line.total{margin-top:4px;padding:10px 0;border-top:2px solid #182033;font-size:14px;font-weight:800;color:#111}.bank{margin-top:30px;padding:14px 16px;border:1px solid #e0e4eb;border-left:4px solid #ed0b68;border-radius:9px;background:#fbfcfe;font-size:11px;line-height:1.5}.bank-title{font-weight:800;color:#182033;margin-bottom:3px}.footer-note{margin-top:22px;padding-top:12px;border-top:1px solid #e8ebf1;font-size:9px;color:#8a93a5;display:flex;justify-content:space-between}@page{size:A4;margin:0}@media print{body{background:#fff}}</style></head><body><div class="page"><div class="invoice"><div class="invoicehead"><div class="invoice-brand"><img class="invoice-logo" src="${location.origin}/assets/logo.webp" alt="Logo INDOMEDIA" width="76" height="76"><div><h2>INDOMEDIA</h2><div class="brand-sub">PERCETAKAN</div></div></div><div class="invoice-meta"><div class="label">INVOICE</div><div class="no">${esc(t.invoice)}</div><div class="date">${fmtDate(t.date)}</div></div></div><div class="invoice-info"><div class="to"><div class="to-label">Kepada</div><b>${esc(c?.name || "-")}</b><br><span class="muted">${esc(c?.address || "")}</span></div><div class="to" style="text-align:right"><div class="to-label">Status</div><b>${esc(statusTx(t))}</b></div></div><table><thead><tr><th style="width:34px">No</th><th>Barang/Jasa</th><th>Spesifikasi</th><th class="r">Qty</th><th class="r">Harga</th><th class="r">Diskon</th><th class="r">Subtotal</th></tr></thead><tbody>${items}</tbody></table><div class="totals"><div class="line"><span>Total</span><b>${money(totalTx(t))}</b></div><div class="line"><span>Dibayar</span><b>${money(paid)}</b></div><div class="line total"><span>Sisa</span><b>${money(balanceTx(t))}</b></div><div class="line"><span>Dicetak oleh</span><span>${esc(session?.name || "-")}</span></div></div>${acc ? `<div class="bank"><div class="bank-title">Pembayaran Transfer</div>${esc(acc.bank)} - ${esc(acc.number)}<br>a.n. ${esc(acc.owner)}</div>` : ""}<div class="footer-note"><span>Terima kasih atas kepercayaan Anda.</span><span>INDOMEDIA PIUTANG</span></div></div></div><script>window.onload=()=>window.print()<\/script></body></html>`);
+  w.document.close();
+}
+
+restoreAuth();
