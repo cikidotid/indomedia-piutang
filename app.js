@@ -615,7 +615,6 @@ function renderLogin() {
         </div>
         <button type="button" id="loginBtn" class="btn primary" style="width:100%;min-height:44px;font-size:13.5px" onclick="login()">Masuk ke Dashboard</button>
         <div id="loginerr" role="alert" style="color:var(--red);background:var(--red-soft);padding:10px 12px;border-radius:9px;font-size:12px;margin-top:12px;display:none"></div>
-        <div class="hint" style="margin:14px 0 0;text-align:center">Terhubung dengan <b>Supabase Auth</b></div>
       </div>
     </section>
   </main>`;
