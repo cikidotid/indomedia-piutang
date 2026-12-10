@@ -49,7 +49,12 @@ async function loadFromApi(silent = false, minRenderDelayMs = 0) {
     };
     const waitLeft = minRenderDelayMs - (Date.now() - startedAt);
     if (waitLeft > 0) await new Promise((r) => setTimeout(r, waitLeft));
+    const runReveal = !!state.revealOnData;
+    state.revealOnData = false;
+    state.justLoggedIn = runReveal;
     render();
+    state.justLoggedIn = false;
+    if (runReveal) animateKpiNumbers();
   } catch (e) { console.error(e); apiError = e.message || "Gagal memuat data."; render(); toast("Gagal memuat data: " + apiError); }
   finally { apiLoading = false; }
 }
@@ -271,21 +276,63 @@ function uiIcon(name) {
   };
   return `<svg class="uiico" viewBox="0 0 24 24" aria-hidden="true">${paths[name] || ""}</svg>`;
 }
-function applyThemeSmooth(next) {
+function animateKpiNumbers() {
+  if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const t = totals();
+  const targets = [
+    { val: t.total, fmt: money },
+    { val: t.paid, fmt: money },
+    { val: t.balance, fmt: money },
+    { val: t.clients, fmt: (n) => `${Math.round(n)} Client` }
+  ];
+  const els = document.querySelectorAll(".fiscalis-kpis .fkpi-value");
+  if (!els.length) return;
+  const dur = 680, start = performance.now();
+  const step = (now) => {
+    const p = Math.min(1, (now - start) / dur);
+    const ease = 1 - Math.pow(1 - p, 3);
+    els.forEach((el, i) => {
+      if (targets[i]) el.textContent = targets[i].fmt(targets[i].val * ease);
+    });
+    if (p < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+function applyThemeSmooth(next, evt) {
   const target = next === "dark" ? "dark" : "light";
   if (getTheme() === target) return;
   const rootEl = document.documentElement;
   const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const apply = () => {
+    rootEl.setAttribute("data-theme", target);
+    try { localStorage.setItem("indomedia_theme", target); } catch (e) {}
+    updateThemeButton();
+  };
+  if (!reduced && typeof document.startViewTransition === "function") {
+    const btn = evt?.currentTarget || document.getElementById("themeBtn") || document.querySelector(".sb-theme-switch");
+    const rect = btn ? btn.getBoundingClientRect() : null;
+    const x = (evt && typeof evt.clientX === "number" && evt.clientX > 0) ? evt.clientX : (rect ? rect.left + rect.width / 2 : window.innerWidth - 36);
+    const y = (evt && typeof evt.clientY === "number" && evt.clientY > 0) ? evt.clientY : (rect ? rect.top + rect.height / 2 : 36);
+    const endRadius = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+    try {
+      const vt = document.startViewTransition(apply);
+      vt.ready.then(() => {
+        document.documentElement.animate(
+          { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${endRadius}px at ${x}px ${y}px)`] },
+          { duration: 560, easing: "cubic-bezier(0.22, 1, 0.36, 1)", pseudoElement: "::view-transition-new(root)" }
+        );
+      }).catch(() => {});
+      return;
+    } catch (_) {}
+  }
   if (!reduced) {
     rootEl.classList.add("theme-switching");
     clearTimeout(applyThemeSmooth._t);
-    applyThemeSmooth._t = setTimeout(() => rootEl.classList.remove("theme-switching"), 400);
+    applyThemeSmooth._t = setTimeout(() => rootEl.classList.remove("theme-switching"), 420);
   }
-  rootEl.setAttribute("data-theme", target);
-  try { localStorage.setItem("indomedia_theme", target); } catch (e) {}
-  updateThemeButton();
+  apply();
 }
-function setTheme(next) { applyThemeSmooth(next); }
+function setTheme(next, evt) { applyThemeSmooth(next, evt); }
 function isSidebarCollapsed() { return document.documentElement.getAttribute("data-sidebar") === "collapsed"; }
 function toggleSidebar() {
   const next = isSidebarCollapsed() ? "expanded" : "collapsed";
@@ -298,8 +345,8 @@ function toggleSidebar() {
   }
 }
 function getTheme() { return document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light"; }
-function toggleTheme() { applyThemeSmooth(getTheme() === "dark" ? "light" : "dark"); }
-function themeButtonHtml() { const dark = getTheme() === "dark"; return `<button type="button" class="theme-btn" id="themeBtn" onclick="toggleTheme()" aria-label="${dark ? "Ganti ke mode terang" : "Ganti ke mode gelap"}" title="Ganti tema Terang / Gelap">${uiIcon(dark ? "sun" : "moon")}<span class="mode-label">${dark ? "Terang" : "Gelap"}</span></button>`; }
+function toggleTheme(evt) { applyThemeSmooth(getTheme() === "dark" ? "light" : "dark", evt); }
+function themeButtonHtml() { const dark = getTheme() === "dark"; return `<button type="button" class="theme-btn" id="themeBtn" onclick="toggleTheme(event)" aria-label="${dark ? "Ganti ke mode terang" : "Ganti ke mode gelap"}" title="Ganti tema Terang / Gelap">${uiIcon(dark ? "sun" : "moon")}<span class="mode-label">${dark ? "Terang" : "Gelap"}</span></button>`; }
 function updateThemeButton() {
   const dark = getTheme() === "dark", tb = document.getElementById("themeBtn");
   if (tb) { tb.setAttribute("aria-label", dark ? "Ganti ke mode terang" : "Ganti ke mode gelap"); tb.innerHTML = `${uiIcon(dark ? "sun" : "moon")}<span class="mode-label">${dark ? "Terang" : "Gelap"}</span>`; }
@@ -371,8 +418,8 @@ function render() {
       <div class="sidebar-footer">
         <button type="button" class="sb-foot-btn logout" title="Keluar" onclick="logout()">${uiIcon("logout")}<span>Keluar</span></button>
         <div class="sb-theme-switch" role="group" aria-label="Pilih Tema">
-          <button type="button" class="sb-theme-opt ${!dark ? "active" : ""}" onclick="setTheme('light')" aria-label="Mode Terang" title="Mode Terang">${uiIcon("sun")}<span>Terang</span></button>
-          <button type="button" class="sb-theme-opt ${dark ? "active" : ""}" onclick="setTheme('dark')" aria-label="Mode Gelap" title="Mode Gelap">${uiIcon("moon")}<span>Gelap</span></button>
+          <button type="button" class="sb-theme-opt ${!dark ? "active" : ""}" onclick="setTheme('light', event)" aria-label="Mode Terang" title="Mode Terang">${uiIcon("sun")}<span>Terang</span></button>
+          <button type="button" class="sb-theme-opt ${dark ? "active" : ""}" onclick="setTheme('dark', event)" aria-label="Mode Gelap" title="Mode Gelap">${uiIcon("moon")}<span>Gelap</span></button>
         </div>
       </div>
     </aside>
@@ -891,14 +938,15 @@ async function login() {
     const lpEl = document.querySelector(".login-page");
     if (lpEl && !reduced) {
       lpEl.classList.add("login-exit");
-      await new Promise((r) => setTimeout(r, 380));
+      await new Promise((r) => setTimeout(r, 340));
     }
     state.page = "dashboard";
     state.justLoggedIn = !reduced;
+    state.revealOnData = !reduced;
     apiLoading = true;
     render();
     state.justLoggedIn = false;
-    loadFromApi(true, reduced ? 0 : 780);
+    loadFromApi(true, 0);
   } catch (e) { console.error(e); showLoginError(e.message || "Login gagal."); }
   finally { if (btn) { btn.disabled = false; btn.textContent = "Masuk"; } }
 }
