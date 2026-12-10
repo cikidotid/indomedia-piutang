@@ -606,26 +606,26 @@ html[data-sidebar="collapsed"] .main { margin-left: 76px; }
 
 /* Login -> Dashboard Bottom-to-Top Morph Transition */
 .login-page.login-exit {
-  animation: loginMorphOut 0.24s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  animation: loginMorphOut 0.42s cubic-bezier(0.4, 0, 0.2, 1) forwards;
 }
 .login-page.login-exit .login-card {
-  animation: loginCardMorphOut 0.24s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  animation: loginCardMorphOut 0.42s cubic-bezier(0.4, 0, 0.2, 1) forwards;
 }
 .app.morph-enter .main {
-  animation: morphUpShell 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: morphUpShell 0.85s cubic-bezier(0.22, 1, 0.36, 1) both;
   will-change: transform, opacity;
 }
 .app.morph-enter .sidebar {
-  animation: morphSideIn 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: morphSideIn 0.75s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .app.morph-enter .content > * {
-  animation: morphCardUp 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: morphCardUp 0.85s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-.app.morph-enter .content > *:nth-child(2) { animation-delay: 0.04s; }
-.app.morph-enter .content > *:nth-child(3) { animation-delay: 0.08s; }
-.app.morph-enter .content > *:nth-child(4) { animation-delay: 0.12s; }
+.app.morph-enter .content > *:nth-child(2) { animation-delay: 0.08s; }
+.app.morph-enter .content > *:nth-child(3) { animation-delay: 0.16s; }
+.app.morph-enter .content > *:nth-child(4) { animation-delay: 0.24s; }
 .app.morph-enter .mobilebar {
-  animation: morphDockUp 0.44s cubic-bezier(0.22, 1, 0.36, 1) 0.06s both;
+  animation: morphDockUp 0.78s cubic-bezier(0.22, 1, 0.36, 1) 0.12s both;
 }
 @keyframes loginMorphOut {
   from { opacity: 1; }
@@ -633,22 +633,22 @@ html[data-sidebar="collapsed"] .main { margin-left: 76px; }
 }
 @keyframes loginCardMorphOut {
   from { opacity: 1; transform: translateY(0) scale(1); }
-  to { opacity: 0; transform: translateY(-28px) scale(0.95); }
+  to { opacity: 0; transform: translateY(-34px) scale(0.94); }
 }
 @keyframes morphUpShell {
-  from { opacity: 0; transform: translateY(42px) scale(0.985); }
+  from { opacity: 0; transform: translateY(56px) scale(0.975); }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 @keyframes morphCardUp {
-  from { opacity: 0; transform: translateY(28px) scale(0.985); }
+  from { opacity: 0; transform: translateY(36px) scale(0.98); }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 @keyframes morphSideIn {
-  from { opacity: 0; transform: translateX(-16px); }
+  from { opacity: 0; transform: translateX(-20px); }
   to { opacity: 1; transform: translateX(0); }
 }
 @keyframes morphDockUp {
-  from { opacity: 0; transform: translateY(24px); }
+  from { opacity: 0; transform: translateY(28px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
@@ -741,6 +741,7 @@ html.theme-switching .sb-theme-opt.active .uiico {
   .topbar-right { gap: 4px; }
   .topbar-right .theme-btn, .login-page .theme-btn { min-width: 44px; min-height: 44px; padding: 0; font-size: 12px; border-radius: 11px; justify-content: center; }
   .field input { min-height: 44px; }
+  .field input, .field select, .field textarea, .search input, .top-search-input, .itemrow input { font-size: 16px; }
   .topbar-right .user-pill { min-height: 44px; padding: 4px 10px 4px 6px; font-size: 11px; gap: 5px; }
   .topbar-right .user-pill .up-ico { width: 24px; height: 24px; font-size: 10.5px; }
   .dash-popover {

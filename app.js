@@ -21,11 +21,12 @@ function userDisplayName(id) { const key = String(id || ""); if (!key) return "-
 function makeId() { if (window.crypto && typeof window.crypto.randomUUID === "function") return window.crypto.randomUUID(); return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => { const r = Math.random() * 16 | 0, v = c === "x" ? r : (r & 3) | 8; return v.toString(16); }); }
 
 async function sbq(q, label) { const { data, error } = await q; if (error) throw new Error((label ? label + ": " : "") + error.message); return data || []; }
-async function loadFromApi(silent = false) {
+async function loadFromApi(silent = false, minRenderDelayMs = 0) {
   if (!SUPABASE_ENABLED || !sb) { toast("Isi SUPABASE_URL dan ANON KEY dulu"); return; }
+  const startedAt = Date.now();
   apiLoading = true;
   apiError = "";
-  if (!data.tx.length) render();
+  if (!data.tx.length && !silent) render();
   try {
     const [clients, txv, details, pays, accounts, products, users] = await Promise.all([
       sbq(sb.from("clients").select("*").order("nama_client"), "Client"),
@@ -46,6 +47,8 @@ async function loadFromApi(silent = false) {
       recent_transactions: data.tx.slice(0, 5),
       largest_receivables: data.clients.map((c) => ({ client_id: c.id, nama_client: c.name, pic: c.pic, sisa_piutang: data.tx.filter((t) => t.client === c.id).reduce((a, t) => a + t.balanceApi, 0) })).filter((x) => x.sisa_piutang > 0).sort((a, b) => b.sisa_piutang - a.sisa_piutang).slice(0, 5)
     };
+    const waitLeft = minRenderDelayMs - (Date.now() - startedAt);
+    if (waitLeft > 0) await new Promise((r) => setTimeout(r, waitLeft));
     render();
   } catch (e) { console.error(e); apiError = e.message || "Gagal memuat data."; render(); toast("Gagal memuat data: " + apiError); }
   finally { apiLoading = false; }
@@ -888,14 +891,14 @@ async function login() {
     const lpEl = document.querySelector(".login-page");
     if (lpEl && !reduced) {
       lpEl.classList.add("login-exit");
-      await new Promise((r) => setTimeout(r, 210));
+      await new Promise((r) => setTimeout(r, 380));
     }
     state.page = "dashboard";
     state.justLoggedIn = !reduced;
+    apiLoading = true;
     render();
     state.justLoggedIn = false;
-    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-    loadFromApi();
+    loadFromApi(true, reduced ? 0 : 780);
   } catch (e) { console.error(e); showLoginError(e.message || "Login gagal."); }
   finally { if (btn) { btn.disabled = false; btn.textContent = "Masuk"; } }
 }
