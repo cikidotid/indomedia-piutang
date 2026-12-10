@@ -213,6 +213,9 @@ function tagihWaTrx(trxId) {
   const msg = `Halo ${sapa},\n\nBerikut pengingat tagihan INDOMEDIA:\n- No. Invoice: *${t.invoice}*\n- Tanggal: ${fmtDate(t.date)}\n- Sisa Piutang: *${money(sisa)}*${buildActiveBankText()}\n\nMohon konfirmasi jika sudah melakukan pembayaran. Terima kasih.`;
   window.open(`https://wa.me/${wa}?text=${encodeURIComponent(msg)}`, "_blank", "noopener,noreferrer");
 }
+function localDateStr(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
 function matchPeriod(dateStr, period) {
   if (!period || period === "ALL") return true;
   const s = String(dateStr || "").slice(0, 10);
@@ -741,7 +744,7 @@ function exportTransactionsCsv() {
     const c = clientById(t.client), tot = t.totalApi ?? totalTx(t), bal = t.balanceApi ?? balanceTx(t), st = t.statusApi || statusTx(t);
     return [t.invoice, c?.name || "-", t.date, t.note || "", tot, bal, st, agingDays(t) || 0, userDisplayName(t.createdBy)];
   });
-  exportCsv(`transaksi-piutang-${new Date().toISOString().slice(0, 10)}.csv`, ["No. Invoice", "Client", "Tanggal", "Keterangan", "Total", "Sisa", "Status", "Umur (Hari)", "Diinput"], rows);
+  exportCsv(`transaksi-piutang-${localDateStr()}.csv`, ["No. Invoice", "Client", "Tanggal", "Keterangan", "Total", "Sisa", "Status", "Umur (Hari)", "Diinput"], rows);
 }
 function txListHtml(arr) {
   if (!arr.length) return `<div class="empty">Transaksi tidak ditemukan.</div>`;
@@ -761,7 +764,7 @@ function exportPaymentsCsv() {
     const t = txById(p.trx), c = clientById(t?.client);
     return [p.date, t?.invoice || p.trx, c?.name || "-", p.type || "Pembayaran", p.method, p.amount, p.note || "", userDisplayName(p.by)];
   });
-  exportCsv(`pembayaran-piutang-${new Date().toISOString().slice(0, 10)}.csv`, ["Tanggal", "No. Invoice", "Client", "Jenis", "Metode", "Nominal", "Catatan", "Diinput"], rows);
+  exportCsv(`pembayaran-piutang-${localDateStr()}.csv`, ["Tanggal", "No. Invoice", "Client", "Jenis", "Metode", "Nominal", "Catatan", "Diinput"], rows);
 }
 function paymentsPage() {
   const ps = filteredPayments();
@@ -1229,19 +1232,19 @@ function printClientStatement(clientId) {
   const totAll = unpaid.reduce((a, t) => a + (t.totalApi ?? totalTx(t)), 0);
   const paidAll = unpaid.reduce((a, t) => a + (t.paidApi ?? paidTx(t.id)), 0);
   const sisaAll = unpaid.reduce((a, t) => a + (t.balanceApi ?? balanceTx(t)), 0);
-  const todayStr = fmtDate(new Date().toISOString().slice(0, 10));
+  const todayStr = fmtDate(localDateStr());
   const rows = unpaid.map((t, n) => {
     const tot = t.totalApi ?? totalTx(t), paid = t.paidApi ?? paidTx(t.id), sisa = t.balanceApi ?? balanceTx(t), age = agingDays(t);
     return `<tr><td>${n + 1}</td><td><b>${esc(t.invoice)}</b></td><td>${fmtDate(t.date)}</td><td class="r">${age} hr</td><td>${esc(t.note || "-")}</td><td class="r">${money(tot)}</td><td class="r">${money(paid)}</td><td class="r"><b>${money(sisa)}</b></td></tr>`;
   }).join("");
-  const w = window.open("", "_blank"); if (!w) return;
+  const w = window.open("", "_blank"); if (!w) return toast("Popup diblokir browser. Izinkan popup untuk mencetak.");
   w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Rekap Piutang - ${esc(c.name)}</title><style>*{box-sizing:border-box}body{margin:0;background:#f4f6f9;font-family:"Inter",Arial,sans-serif;color:#0f172a;font-variant-numeric:tabular-nums}.page{width:210mm;min-height:297mm;margin:0 auto;background:#fff}.invoice{padding:30px 34px;min-height:297mm;display:flex;flex-direction:column}.hero{background:linear-gradient(135deg,#2d0718,#5c0c30);color:#fff;border-radius:14px;padding:18px 22px;display:flex;justify-content:space-between;align-items:center}.hero-brand{display:flex;align-items:center;gap:12px}.hero-brand img{width:50px;height:50px;border-radius:10px;background:#fff;padding:4px;object-fit:contain}.hero h2{margin:0;font-size:20px}.hero small{font-size:10px;letter-spacing:1.6px;color:#ff85b8;font-weight:700}.info{display:flex;justify-content:space-between;gap:20px;margin-top:18px;padding:14px 16px;border:1px solid #e5e9f0;border-radius:12px;background:#f8fafc}table{width:100%;border-collapse:collapse;margin-top:18px;font-size:11px}thead th{padding:9px 7px;background:#f8fafc;border-bottom:1.5px solid #e5e9f0;color:#64748b;font-size:10px;text-transform:uppercase;text-align:left}td{padding:9px 7px;border-bottom:1px solid #e5e9f0}.r{text-align:right!important}.totals{margin-left:auto;width:280px;margin-top:16px;border:1px solid #e5e9f0;border-radius:12px;padding:12px 16px}.line{display:flex;justify-content:space-between;padding:4px 0;font-size:12px;color:#64748b}.line b{color:#0f172a}.line.total{border-top:1.5px solid #0f172a;margin-top:6px;padding-top:8px;font-size:15px;font-weight:700;color:#ed0b68}.bank{margin-top:18px;padding:13px 16px;border:1px solid #f7c6d8;border-left:4px solid #ed0b68;border-radius:12px;background:#fff1f6;font-size:11.5px;line-height:1.5}.sigs{display:flex;justify-content:space-between;gap:24px;margin-top:30px;padding:0 16px;text-align:center}.sig-col{width:170px}.sig-title{font-size:11px;color:#64748b;margin-bottom:50px}.sig-line{border-top:1.5px solid #0f172a;padding-top:5px;font-size:11.5px;font-weight:700}.foot{margin-top:auto;padding-top:14px;border-top:1px solid #e5e9f0;font-size:10px;color:#64748b;display:flex;justify-content:space-between}@page{size:A4;margin:0}@media print{body{background:#fff}}</style></head><body><div class="page"><div class="invoice"><div class="hero"><div class="hero-brand"><img src="${location.origin}/assets/logo.webp" alt="Logo"><div><h2>INDOMEDIA</h2><small>STATEMENT OF ACCOUNT · REKAP PIUTANG</small></div></div><div style="text-align:right"><div style="font-size:10px;opacity:.75">TANGGAL CETAK</div><div style="font-size:15px;font-weight:700;margin-top:2px">${todayStr}</div><div style="font-size:11px;opacity:.85">${unpaid.length} Nota Belum Lunas</div></div></div><div class="info"><div><div style="font-size:10px;color:#64748b;font-weight:700;text-transform:uppercase">Kepada Client</div><b style="font-size:14px">${esc(c.name)}</b><div style="font-size:11.5px;color:#64748b;margin-top:2px">${esc(c.pic || "-")} · ${esc(c.phone || "-")}</div><div style="font-size:11.5px;color:#64748b">${esc(c.address || "-")}</div></div><div style="text-align:right"><div style="font-size:10px;color:#64748b;font-weight:700;text-transform:uppercase">Total Sisa Piutang</div><div style="font-size:20px;font-weight:800;color:#ed0b68;margin-top:4px">${money(sisaAll)}</div></div></div><table><thead><tr><th>No</th><th>No. Invoice</th><th>Tanggal</th><th class="r">Umur</th><th>Keterangan</th><th class="r">Total</th><th class="r">Dibayar</th><th class="r">Sisa</th></tr></thead><tbody>${rows}</tbody></table><div class="totals"><div class="line"><span>Total Tagihan</span><b>${money(totAll)}</b></div><div class="line"><span>Total Dibayar</span><b>${money(paidAll)}</b></div><div class="line total"><span>Sisa Akhir</span><span>${money(sisaAll)}</span></div></div>${accs.length ? `<div class="bank"><b style="color:#0f172a">Rekening Pembayaran Transfer</b><br>${accs.map((a) => `${esc(a.bank)} · <b>${esc(a.number)}</b> a.n. ${esc(a.owner)}`).join("<br>")}</div>` : ""}<div class="sigs"><div class="sig-col"><div class="sig-title">Penerima,</div><div class="sig-line">${esc(c.name)}</div></div><div class="sig-col"><div class="sig-title">Hormat Kami,</div><div class="sig-line">INDOMEDIA</div></div></div><div class="foot"><span>Mohon konfirmasi setelah melakukan transfer.</span><span>Dicetak oleh ${esc(session?.name || "-")} · INDOMEDIA PIUTANG</span></div></div></div><script>window.onload=()=>window.print()<\/script></body></html>`);
   w.document.close();
 }
 
 function printInvoice(id, format = "a4") {
   const t = txById(id), c = clientById(t.client), acc = data.accounts.find((a) => a.id === t.account), paid = paidTx(id), tot = totalTx(t), bal = balanceTx(t), st = statusTx(t);
-  const w = window.open("", "_blank"); if (!w) return;
+  const w = window.open("", "_blank"); if (!w) return toast("Popup diblokir browser. Izinkan popup untuk mencetak.");
   let html = "";
   if (format === "thermal80" || format === "thermal58") {
     const mm = format === "thermal58" ? "58mm" : "80mm";

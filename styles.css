@@ -299,7 +299,7 @@ html[data-sidebar="collapsed"] .main { margin-left: 76px; }
 .btn.ghost:hover:not(:disabled) { background: var(--surface-hover); border-color: var(--line-strong); color: var(--ink); }
 .btn.danger { background: var(--red-soft); color: var(--red); }
 .btn.wa { background: var(--green-soft); color: var(--green); border-color: rgba(16, 185, 129, 0.30); }
-.btn.wa:hover:not(:disabled) { background: var(--green); color: #fff; }
+.btn.wa:hover:not(:disabled) { background: #047857; color: #fff; }
 .btn.sm { padding: 5px 10px; font-size: 11.5px; border-radius: 8px; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 
