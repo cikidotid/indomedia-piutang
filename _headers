@@ -1,3 +1,8 @@
+/*
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+
 /index.html
   Cache-Control: public, max-age=0, must-revalidate
   X-Content-Type-Options: nosniff

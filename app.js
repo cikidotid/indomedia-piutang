@@ -1032,7 +1032,7 @@ function trxFormModal() {
     <div class="modalhead"><div><b>${editing ? "Edit Piutang" : "Buat Piutang"}</b><div class="muted">Rincian barang / jasa</div></div><button type="button" class="close" onclick="closeModal()">×</button></div>
     <div class="modalbody">
       <div class="formgrid">
-        <div class="field"><label for="fdate">Tanggal</label><input id="fdate" type="date" value="${editing?.date || new Date().toISOString().slice(0, 10)}"></div>
+        <div class="field"><label for="fdate">Tanggal</label><input id="fdate" type="date" value="${editing?.date || localDateStr()}"></div>
         <div class="field"><label for="fclient">Client</label><select id="fclient">${data.clients.filter((c) => c.active).map((c) => `<option value="${c.id}" ${c.id === cId ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></div>
         <div class="field"><label for="finvoice">Nomor Transaksi</label><input id="finvoice" value="${editing?.invoice || nextInvoice()}" readonly></div>
         <div class="field"><label for="faccount">Rekening di Invoice</label><select id="faccount">${data.accounts.filter((a) => a.status === "Aktif").map((a) => `<option value="${a.id}" ${(editing?.account || data.accounts[0]?.id) === a.id ? "selected" : ""}>${esc(a.bank)} - ${esc(a.number)} (a.n. ${esc(a.owner)})</option>`).join("")}</select></div>
@@ -1053,7 +1053,17 @@ function addItemRow() { const box = document.getElementById("items"); box.insert
 document.addEventListener("input", (e) => { if (e.target.closest("#items")) calcForm(); });
 function calcForm() { let sum = 0; document.querySelectorAll(".itemrow").forEach((r) => { const q = +r.querySelector(".iqty").value || 0, p = +r.querySelector(".iprice").value || 0, d = +r.querySelector(".idiscount").value || 0; const sub = q * p * (1 - d / 100); sum += sub; const se = r.querySelector(".item-subtotal"); if (se) se.textContent = money(sub); }); const e = document.getElementById("formTotal"); if (e) e.textContent = money(sum); }
 function collectItems() { return [...document.querySelectorAll(".itemrow")].map((r) => ({ name: r.querySelector(".iname").value.trim(), spec: r.querySelector(".ispec").value.trim(), qty: +r.querySelector(".iqty").value || 0, unit: r.querySelector(".iunit").value.trim() || "Pcs", price: +r.querySelector(".iprice").value || 0, discount: +r.querySelector(".idiscount").value || 0 })).filter((i) => i.name && i.qty > 0); }
-function nextInvoice() { const d = new Date().toISOString().slice(0, 10).replaceAll("-", ""); const n = data.tx.filter((t) => t.date === new Date().toISOString().slice(0, 10)).length + 1; return `INV-${d}-${String(n).padStart(3, "0")}`; }
+function nextInvoice() {
+  const today = localDateStr();
+  const prefix = `INV-${today.replaceAll("-", "")}-`;
+  const maxSeq = (data.tx || []).reduce((max, t) => {
+    const inv = String(t.invoice || "");
+    if (!inv.startsWith(prefix)) return max;
+    const seq = parseInt(inv.slice(prefix.length), 10);
+    return Number.isFinite(seq) && seq > max ? seq : max;
+  }, 0);
+  return `${prefix}${String(maxSeq + 1).padStart(3, "0")}`;
+}
 async function saveTrx() {
   if (!SUPABASE_ENABLED) return toast("Isi Supabase config dulu.");
   const items = collectItems(); if (!items.length) return toast("Minimal 1 item harus diisi.");
@@ -1071,7 +1081,7 @@ function paymentModal() {
     <div class="modalhead"><div><b>Input Pembayaran</b><div class="muted">${esc(t.invoice)} · Sisa ${money(balanceTx(t))}</div></div><button type="button" class="close" onclick="state.modal='trx';render()">×</button></div>
     <div class="modalbody">
       <div class="formgrid">
-        <div class="field"><label for="pdate">Tanggal</label><input id="pdate" type="date" value="${new Date().toISOString().slice(0, 10)}"></div>
+        <div class="field"><label for="pdate">Tanggal</label><input id="pdate" type="date" value="${localDateStr()}"></div>
         <div class="field"><label for="pamount">Nominal</label><input id="pamount" type="number" min="1" max="${balanceTx(t)}" placeholder="Nominal pembayaran"></div>
         <div class="field"><label for="ptype">Jenis Pembayaran</label><select id="ptype" onchange="togglePaymentType()"><option>DP / Uang Muka</option><option selected>Pembayaran</option><option>Pelunasan</option></select><div id="paytypehint" class="muted" style="margin-top:5px">Pembayaran biasa tidak boleh melebihi sisa piutang.</div></div>
         <div class="field"><label for="pmethod">Metode Pembayaran</label><select id="pmethod" onchange="toggleProof()"><option>Transfer</option>${session.role === "admin" ? `<option>Cash</option>` : ""}</select></div>
@@ -1105,24 +1115,42 @@ function clientPaymentRows(clientId, amount) {
   let remaining = Math.max(0, Number(amount) || 0);
   return tx.map((t) => { const bal = Number(balanceTx(t) || 0); const alloc = Math.min(remaining, bal); remaining -= alloc; return { t, bal, alloc }; });
 }
+function clientPaymentAllocHtml(rows) {
+  return rows.length ? rows.map((r) => `<div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:7px;background:${r.alloc > 0 ? "var(--brand-soft)" : "var(--surface)"}"><div><b>${esc(r.t.invoice)}</b><div class="muted">${fmtDate(r.t.date)} · ${esc(r.t.note || "")}</div></div><div class="right"><div class="muted">Sisa ${money(r.bal)}</div><b style="color:${r.alloc >= r.bal ? "var(--green)" : "var(--orange)"}">${r.alloc > 0 ? money(r.alloc) : "-"}</b></div></div>`).join("") : `<div class="empty">Tidak ada nota yang masih memiliki sisa piutang.</div>`;
+}
+function updateClientPaymentPreview(val) {
+  state.clientPaymentAmount = val;
+  const id = state.clientPaymentClientId;
+  const total = data.tx.filter((t) => t.client === id).reduce((n, t) => n + balanceTx(t), 0);
+  const amount = Number(val) || 0;
+  const rows = clientPaymentRows(id, amount);
+  const allocated = rows.reduce((n, r) => n + r.alloc, 0);
+  const after = Math.max(0, total - allocated);
+  const afterEl = document.getElementById("cpAfter");
+  if (afterEl) { afterEl.textContent = money(after); afterEl.style.color = after === 0 ? "var(--green)" : "var(--red)"; }
+  const rowsEl = document.getElementById("cpAllocRows");
+  if (rowsEl) rowsEl.innerHTML = clientPaymentAllocHtml(rows);
+  const btn = document.getElementById("saveClientPayBtn");
+  if (btn) btn.disabled = !amount || amount > total || allocated <= 0;
+}
 function clientPaymentPicker() {
   const id = state.clientPaymentClientId, c = clientById(id), total = data.tx.filter((t) => t.client === id).reduce((n, t) => n + balanceTx(t), 0);
   const amount = Number(state.clientPaymentAmount) || 0, rows = clientPaymentRows(id, amount), allocated = rows.reduce((n, r) => n + r.alloc, 0), after = Math.max(0, total - allocated);
-  const rowHtml = rows.length ? rows.map((r) => `<div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:7px;background:${r.alloc > 0 ? "var(--brand-soft)" : "var(--surface)"}"><div><b>${esc(r.t.invoice)}</b><div class="muted">${fmtDate(r.t.date)} · ${esc(r.t.note || "")}</div></div><div class="right"><div class="muted">Sisa ${money(r.bal)}</div><b style="color:${r.alloc >= r.bal ? "var(--green)" : "var(--orange)"}">${r.alloc > 0 ? money(r.alloc) : "-"}</b></div></div>`).join("") : `<div class="empty">Tidak ada nota yang masih memiliki sisa piutang.</div>`;
+  const rowHtml = clientPaymentAllocHtml(rows);
   return `<div class="modal open" role="dialog" aria-modal="true"><div class="modalbox">
     <div class="modalhead"><div><b>Pembayaran Client</b><div class="muted">${esc(c?.name || "")}</div></div><button type="button" class="close" onclick="closeModal()">×</button></div>
     <div class="modalbody">
-      <div class="formgrid" style="margin-bottom:12px"><div class="hint" style="margin:0"><div class="muted">Total Sisa Piutang</div><b class="num" style="font-size:18px">${money(total)}</b></div><div class="hint" style="margin:0"><div class="muted">Sisa Setelah Bayar</div><b class="num" style="font-size:18px;color:${after === 0 ? "var(--green)" : "var(--red)"}">${money(after)}</b></div></div>
+      <div class="formgrid" style="margin-bottom:12px"><div class="hint" style="margin:0"><div class="muted">Total Sisa Piutang</div><b class="num" style="font-size:18px">${money(total)}</b></div><div class="hint" style="margin:0"><div class="muted">Sisa Setelah Bayar</div><b id="cpAfter" class="num" style="font-size:18px;color:${after === 0 ? "var(--green)" : "var(--red)"}">${money(after)}</b></div></div>
       <div class="formgrid">
-        <div class="field"><label for="cpmdate">Tanggal</label><input id="cpmdate" type="date" value="${new Date().toISOString().slice(0, 10)}"></div>
-        <div class="field"><label for="cpamount">Nominal Pembayaran</label><input id="cpamount" type="number" min="1" max="${total}" value="${amount || ""}" placeholder="Masukkan nominal" onchange="state.clientPaymentAmount=this.value;render()"></div>
+        <div class="field"><label for="cpmdate">Tanggal</label><input id="cpmdate" type="date" value="${localDateStr()}"></div>
+        <div class="field"><label for="cpamount">Nominal Pembayaran</label><input id="cpamount" type="number" min="1" max="${total}" value="${amount || ""}" placeholder="Masukkan nominal" oninput="updateClientPaymentPreview(this.value)"></div>
         <div class="field"><label for="cpmethod">Metode</label><select id="cpmethod" onchange="toggleClientPaymentProof()"><option>Transfer</option>${session.role === "admin" ? `<option>Cash</option>` : ""}</select></div>
         <div class="field"><label for="cprekening">Rekening Tujuan</label><select id="cprekening">${data.accounts.filter((a) => a.status.toLowerCase() === "aktif").map((a) => `<option value="${esc(a.id)}">${esc(a.bank)} - ${esc(a.number)} · a.n. ${esc(a.owner)}</option>`).join("")}</select></div>
         <div class="field"><label for="cpproof">Bukti Transfer (maks. 3 MB)</label><input id="cpproof" type="file" accept=".jpg,.jpeg,.png,.pdf" onchange="previewClientProof(event)"><div id="cpproofname" class="muted" style="margin-top:5px"></div></div>
         <div class="field"><label for="cpnote">Catatan</label><input id="cpnote" placeholder="Keterangan pembayaran"></div>
       </div>
       <div class="hint"><b>Alokasi otomatis:</b> Dialokasikan dari invoice <b>tertua ke terbaru</b>.</div>
-      <div style="margin-top:10px">${rowHtml}</div>
+      <div id="cpAllocRows" style="margin-top:10px">${rowHtml}</div>
       <div class="actions" style="justify-content:flex-end;margin-top:16px"><button type="button" class="btn ghost" onclick="closeModal()">Batal</button><button type="button" id="saveClientPayBtn" class="btn primary" onclick="saveClientPayment()" ${!amount || amount > total || allocated <= 0 ? "disabled" : ""}>Simpan Pembayaran</button></div>
     </div>
   </div></div>`;
@@ -1132,22 +1160,35 @@ function previewClientProof(e) { const f = e.target.files[0]; if (!f) return; if
 async function saveClientPayment() {
   const clientId = state.clientPaymentClientId, amount = Number(document.getElementById("cpamount")?.value || 0), c = clientById(clientId);
   if (!clientId || !c) return toast("Client tidak ditemukan."); if (!amount) return toast("Nominal wajib diisi.");
-  const rows = clientPaymentRows(clientId, amount), allocated = rows.reduce((n, r) => n + r.alloc, 0), total = rows.reduce((n, r) => n + r.bal, 0);
-  if (amount > total) return toast("Nominal melebihi total sisa piutang: " + money(total));
-  if (allocated !== amount) return toast("Nominal belum dapat dialokasikan penuh.");
   const method = document.getElementById("cpmethod").value; if (method === "Cash" && session.role !== "admin") return toast("Cash hanya Admin.");
-  const date = document.getElementById("cpmdate")?.value || new Date().toISOString().slice(0, 10), note = document.getElementById("cpnote").value.trim(), rekeningId = method === "Transfer" ? (document.getElementById("cprekening")?.value || "") : "";
+  const date = document.getElementById("cpmdate")?.value || localDateStr(), note = document.getElementById("cpnote").value.trim(), rekeningId = method === "Transfer" ? (document.getElementById("cprekening")?.value || "") : "";
   if (method === "Transfer" && !rekeningId) return toast("Rekening tujuan wajib dipilih.");
   const file = document.getElementById("cpproof")?.files?.[0]; if (file && file.size > 3 * 1024 * 1024) return toast("Bukti maksimal 3 MB.");
-  const allocations = rows.filter((r) => r.alloc > 0), batchId = makeId(); let proofPath = "";
+  const batchId = makeId(); let proofPath = ""; let insertedIds = [];
   const btn = document.getElementById("saveClientPayBtn"); if (btn) { btn.disabled = true; btn.textContent = "Menyimpan..."; }
   try {
+    const { data: latestTx, error: fetchErr } = await sb.from("v_transactions").select("trx_id,tanggal,no_invoice,sisa").eq("client_id", clientId);
+    if (fetchErr) throw new Error("Gagal verifikasi sisa terbaru: " + fetchErr.message);
+    const freshUnpaid = (latestTx || []).filter((t) => Number(t.sisa || 0) > 0).sort((a, b) => String(a.tanggal || "").localeCompare(String(b.tanggal || "")) || String(a.no_invoice || "").localeCompare(String(b.no_invoice || "")));
+    const serverTotal = freshUnpaid.reduce((n, t) => n + Number(t.sisa || 0), 0);
+    if (amount > serverTotal) {
+      await loadFromApi(true);
+      throw new Error(`Sisa piutang di server berubah. Nominal ${money(amount)} melebihi sisa aktual ${money(serverTotal)}.`);
+    }
+    let rem = amount;
+    const allocations = freshUnpaid.map((t) => { const bal = Number(t.sisa || 0); const alloc = Math.min(rem, bal); rem -= alloc; return { id: t.trx_id, alloc }; }).filter((r) => r.alloc > 0);
+    if (rem > 0 || !allocations.length) throw new Error("Nominal belum dapat dialokasikan penuh.");
     if (method === "Transfer" && file) { const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_"); proofPath = `${clientId}/${batchId}-${safeName}`; const { error: upErr } = await sb.storage.from("bukti-pembayaran").upload(proofPath, file, { upsert: false, contentType: file.type || undefined }); if (upErr) throw new Error("Upload bukti gagal: " + upErr.message); }
-    const paymentRows = allocations.map((r) => ({ payment_id: makeId(), trx_id: r.t.id, tanggal: date, nominal: r.alloc, metode: method, jenis: "Pembayaran", rekening_id: rekeningId || null, bukti: proofPath, keterangan: note, created_by: session.id }));
+    const paymentRows = allocations.map((r) => ({ payment_id: makeId(), trx_id: r.id, tanggal: date, nominal: r.alloc, metode: method, jenis: "Pembayaran", rekening_id: rekeningId || null, bukti: proofPath, keterangan: note, created_by: session.id }));
     const { error: e } = await sb.from("payments").insert(paymentRows); if (e) throw e;
-    if (method === "Transfer" && rekeningId) { for (const r of allocations) { const { error: te } = await sb.from("transactions").update({ rekening_id: rekeningId }).eq("trx_id", r.t.id); if (te) throw te; } }
+    insertedIds = paymentRows.map((r) => r.payment_id);
+    if (method === "Transfer" && rekeningId) { for (const r of allocations) { const { error: te } = await sb.from("transactions").update({ rekening_id: rekeningId }).eq("trx_id", r.id); if (te) throw te; } }
     state.modal = null; state.clientPaymentAmount = ""; await loadFromApi(true); toast(`✓ Pembayaran ${money(amount)} dialokasikan ke ${allocations.length} invoice.`);
-  } catch (e) { if (proofPath) await sb.storage.from("bukti-pembayaran").remove([proofPath]); toast("Gagal simpan pembayaran: " + e.message); }
+  } catch (e) {
+    if (insertedIds.length) { try { await sb.from("payments").delete().in("payment_id", insertedIds); } catch (_) {} }
+    if (proofPath) { try { await sb.storage.from("bukti-pembayaran").remove([proofPath]); } catch (_) {} }
+    toast("Gagal simpan pembayaran: " + e.message);
+  }
   finally { if (btn) { btn.disabled = false; btn.textContent = "Simpan Pembayaran"; } }
 }
 
