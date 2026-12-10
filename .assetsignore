@@ -1,0 +1,13 @@
+wrangler.jsonc
+.git/
+.gitignore
+.assetsignore
+supabase/
+supabase-menu.bat
+tests/
+Referensi.webp
+Volume.png
+volume.png
+Gemini_Generated_Image_*.jpeg
+*.md
+*.bat

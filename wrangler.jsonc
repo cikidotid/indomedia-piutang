@@ -2,6 +2,7 @@
   "name": "indomedia-piutang",
   "compatibility_date": "2026-09-12",
   "assets": {
-    "directory": "."
+    "directory": ".",
+    "not_found_handling": "single-page-application"
   }
 }
