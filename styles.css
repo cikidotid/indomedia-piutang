@@ -298,6 +298,8 @@ html[data-sidebar="collapsed"] .main { margin-left: 76px; }
 .btn.ghost { background: var(--surface); border-color: var(--line); color: var(--ink-2); }
 .btn.ghost:hover:not(:disabled) { background: var(--surface-hover); border-color: var(--line-strong); color: var(--ink); }
 .btn.danger { background: var(--red-soft); color: var(--red); }
+.btn.wa { background: var(--green-soft); color: var(--green); border-color: rgba(16, 185, 129, 0.30); }
+.btn.wa:hover:not(:disabled) { background: var(--green); color: #fff; }
 .btn.sm { padding: 5px 10px; font-size: 11.5px; border-radius: 8px; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 
@@ -439,6 +441,25 @@ html[data-sidebar="collapsed"] .main { margin-left: 76px; }
   width: 30px; height: 30px; border-radius: 50%; background: var(--brand-soft); color: var(--brand-text);
   display: grid; place-items: center; font-size: 11px; font-weight: 700; flex: 0 0 30px;
 }
+.rank-list { padding: 6px 20px 16px; display: grid; gap: 4px; }
+.rank-row {
+  display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 11px; align-items: center;
+  padding: 10px 8px; border-radius: 11px; border-bottom: 1px solid var(--line); cursor: pointer;
+}
+.rank-row:last-child { border-bottom: 0; }
+.rank-row:hover { background: var(--surface-hover); }
+.rank-name { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rank-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+.rank-amount { font-size: 13px; font-weight: 700; text-align: right; color: var(--ink); }
+.rank-bar { height: 5px; background: var(--line); border-radius: 99px; margin-top: 6px; overflow: hidden; }
+.rank-bar i { display: block; height: 100%; background: var(--brand); border-radius: 99px; }
+
+.pay-summary-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-bottom: 14px; }
+.pay-sum-card {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 14px;
+  padding: 14px 16px; display: flex; justify-content: space-between; align-items: center; gap: 10px;
+}
+.pay-sum-card .ps-val { font-size: 18px; font-weight: 700; margin-top: 3px; }
 .gauge-body { padding: 6px 20px 18px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; flex: 1; }
 .gauge-svg { width: 100%; max-width: 290px; height: 165px; overflow: visible; display: block; }
 .gauge-legend { width: 100%; display: grid; gap: 8px; }
@@ -690,6 +711,8 @@ html[data-sidebar="collapsed"] .main { margin-left: 76px; }
   .toolbar { gap: 10px; }
   .toolbar .actions { width: 100%; }
   .toolbar .actions .btn.primary { flex-shrink: 0; }
+  .pay-summary-grid { grid-template-columns: 1fr; }
+  .toolbar .btn, .pagehead .btn { min-height: 44px; }
   .atm-grid, .product-grid, .print-grid { grid-template-columns: 1fr; }
   .theme-btn .mode-label { display: none; }
   .list-card { background: transparent !important; border: 0 !important; box-shadow: none !important; border-radius: 0 !important; }

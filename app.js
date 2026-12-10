@@ -134,7 +134,7 @@ let authUser = null;
 let state = {
   page: "dashboard", clientId: null, clientEditId: null, trxId: null, modal: null,
   editId: null, productEditId: null, detailTab: "detail", dashboardRange: "14",
-  trxFilter: "ALL", clientFilter: "ALL", payFilter: "ALL", dashQuery: "", notifOpen: false, userMenuOpen: false, mobileSearchOpen: false,
+  trxFilter: "ALL", clientFilter: "ALL", payFilter: "ALL", payPeriod: "ALL", dashQuery: "", notifOpen: false, userMenuOpen: false, mobileSearchOpen: false,
   clientPaymentClientId: null, clientPaymentAmount: "", printTrxId: null, recapStatus: "BELUM"
 };
 
@@ -160,6 +160,87 @@ function clientInitials(name) {
   return (meaningful[0][0] + meaningful[1][0]).toUpperCase();
 }
 function clientAvatarHtml(c) { return `<span class="history-avatar">${esc(clientInitials(c?.name || c || "?"))}</span>`; }
+function agingDays(t) {
+  if (!t || (t.balanceApi ?? balanceTx(t)) <= 0 || !t.date) return 0;
+  const txD = new Date(String(t.date).slice(0, 10) + "T00:00:00");
+  if (isNaN(txD.getTime())) return 0;
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.max(0, Math.floor((today - txD) / 86400000));
+}
+function agingBadgeHtml(t) {
+  const d = agingDays(t);
+  if (d > 30) return `<span class="badge red" title="Umur piutang ${d} hari">${d} hr</span>`;
+  if (d > 14) return `<span class="badge orange" title="Umur piutang ${d} hari">${d} hr</span>`;
+  return "";
+}
+function overdueTxList() {
+  return [...data.tx].filter((t) => agingDays(t) > 14).sort((a, b) => agingDays(b) - agingDays(a));
+}
+function formatWaPhone(phone) {
+  let digits = String(phone || "").replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("0")) digits = "62" + digits.slice(1);
+  else if (!digits.startsWith("62")) digits = "62" + digits;
+  return digits.length >= 10 ? digits : "";
+}
+function buildActiveBankText() {
+  const accs = (data.accounts || []).filter((a) => String(a.status || "").toLowerCase() === "aktif");
+  if (!accs.length) return "";
+  return "\n\nRekening Pembayaran:\n" + accs.map((a) => `- ${a.bank} ${a.number} (a.n. ${a.owner})`).join("\n");
+}
+function tagihWaClient(clientId) {
+  const c = clientById(clientId);
+  if (!c) return toast("Client tidak ditemukan.");
+  const wa = formatWaPhone(c.phone);
+  if (!wa) return toast("Nomor HP client belum diisi atau tidak valid.");
+  const unpaid = data.tx.filter((t) => t.client === clientId && (t.balanceApi ?? balanceTx(t)) > 0).sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  if (!unpaid.length) return toast("Tidak ada piutang yang belum lunas untuk client ini.");
+  const totalSisa = unpaid.reduce((a, t) => a + (t.balanceApi ?? balanceTx(t)), 0);
+  const sapa = c.pic ? `${c.pic} (${c.name})` : c.name;
+  const lines = unpaid.map((t) => `- ${t.invoice} (${fmtDate(t.date)}): ${money(t.balanceApi ?? balanceTx(t))}`).join("\n");
+  const msg = `Halo ${sapa},\n\nBerikut pengingat rincian piutang yang belum lunas di INDOMEDIA:\n${lines}\n\nTotal Sisa Piutang: *${money(totalSisa)}*${buildActiveBankText()}\n\nMohon konfirmasi jika sudah melakukan pembayaran. Terima kasih.`;
+  window.open(`https://wa.me/${wa}?text=${encodeURIComponent(msg)}`, "_blank", "noopener,noreferrer");
+}
+function tagihWaTrx(trxId) {
+  const t = txById(trxId), c = t ? clientById(t.client) : null;
+  if (!t || !c) return toast("Data transaksi/client tidak ditemukan.");
+  const wa = formatWaPhone(c.phone);
+  if (!wa) return toast("Nomor HP client belum diisi atau tidak valid.");
+  const sisa = t.balanceApi ?? balanceTx(t);
+  if (sisa <= 0) return toast("Transaksi ini sudah lunas.");
+  const sapa = c.pic ? `${c.pic} (${c.name})` : c.name;
+  const msg = `Halo ${sapa},\n\nBerikut pengingat tagihan INDOMEDIA:\n- No. Invoice: *${t.invoice}*\n- Tanggal: ${fmtDate(t.date)}\n- Sisa Piutang: *${money(sisa)}*${buildActiveBankText()}\n\nMohon konfirmasi jika sudah melakukan pembayaran. Terima kasih.`;
+  window.open(`https://wa.me/${wa}?text=${encodeURIComponent(msg)}`, "_blank", "noopener,noreferrer");
+}
+function matchPeriod(dateStr, period) {
+  if (!period || period === "ALL") return true;
+  const s = String(dateStr || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const now = new Date();
+  const y = now.getFullYear(), m = now.getMonth() + 1, d = now.getDate();
+  const todayStr = `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  if (period === "TODAY") return s === todayStr;
+  const thisMonth = `${y}-${String(m).padStart(2, "0")}`;
+  if (period === "THIS_MONTH") return s.startsWith(thisMonth);
+  if (period === "LAST_MONTH") {
+    const lm = new Date(y, m - 2, 1);
+    const lastMonth = `${lm.getFullYear()}-${String(lm.getMonth() + 1).padStart(2, "0")}`;
+    return s.startsWith(lastMonth);
+  }
+  return true;
+}
+function exportCsv(filename, headers, rows) {
+  const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const csv = "\uFEFF" + [headers.map(q).join(","), ...rows.map((r) => r.map(q).join(","))].join("\r\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  toast("✓ CSV berhasil diunduh");
+}
 
 /* =========================
  * THEME
@@ -178,7 +259,9 @@ function uiIcon(name) {
     eyeOff: '<path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a13 13 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.5 13.5 0 0 0 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.39-1.61"/><path d="m2 2 20 20"/>',
     image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="9" r="1.5"/><path d="m21 15-5-5L5 20"/>',
     upload: '<path d="M12 15V3M7 8l5-5 5 5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>',
-    logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/>'
+    logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/>',
+    wa: '<path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5Z"/>',
+    download: '<path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>'
   };
   return `<svg class="uiico" viewBox="0 0 24 24" aria-hidden="true">${paths[name] || ""}</svg>`;
 }
@@ -387,12 +470,21 @@ function notifPopoverHtml() {
   if (!state.notifOpen) return "";
   const list = weeklyNewTx();
   const totalWeek = list.reduce((a, t) => a + (t.totalApi ?? totalTx(t)), 0);
+  const overdue = overdueTxList();
+  const totalOverdue = overdue.reduce((a, t) => a + (t.balanceApi ?? balanceTx(t)), 0);
   return `<div class="dash-popover">
     <div style="padding:8px 10px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center">
       <div><b>Piutang 7 Hari Terakhir</b><div class="muted">${list.length} transaksi · ${money(totalWeek)}</div></div>
       <button type="button" class="close" aria-label="Tutup notifikasi" style="width:24px;height:24px;font-size:14px" onclick="state.notifOpen=false;render()">×</button>
     </div>
-    ${list.length ? list.slice(0, 8).map((t) => `<div class="dash-pop-item" role="button" tabindex="0" onclick="state.notifOpen=false;openTrx('${t.id}')"><div><b style="color:var(--brand-text)">${esc(t.invoice)}</b><div class="muted">${esc(clientById(t.client)?.name || "-")} · ${fmtDate(t.date)}</div></div><b class="num">${money(t.totalApi ?? totalTx(t))}</b></div>`).join("") : `<div class="empty" style="padding:16px">Belum ada tambahan piutang 7 hari terakhir.</div>`}
+    ${overdue.length ? `<div style="padding:8px 10px;background:var(--orange-soft);border-bottom:1px solid var(--line)">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px">
+        <b style="color:var(--orange);font-size:12px">Menunggak (&gt;14 hr): ${overdue.length} nota</b>
+        <b class="num" style="color:var(--orange);font-size:12px">${money(totalOverdue)}</b>
+      </div>
+      ${overdue.slice(0, 3).map((t) => `<div class="dash-pop-item" role="button" tabindex="0" style="padding:6px 8px" onclick="state.notifOpen=false;openTrx('${t.id}')"><div><b style="color:var(--brand-text);font-size:12px">${esc(t.invoice)}</b><div class="muted">${esc(clientById(t.client)?.name || "-")} · ${agingDays(t)} hr</div></div><b class="num" style="font-size:12px">${money(t.balanceApi ?? balanceTx(t))}</b></div>`).join("")}
+    </div>` : ""}
+    ${list.length ? list.slice(0, 6).map((t) => `<div class="dash-pop-item" role="button" tabindex="0" onclick="state.notifOpen=false;openTrx('${t.id}')"><div><b style="color:var(--brand-text)">${esc(t.invoice)}</b><div class="muted">${esc(clientById(t.client)?.name || "-")} · ${fmtDate(t.date)}</div></div><b class="num">${money(t.totalApi ?? totalTx(t))}</b></div>`).join("") : `<div class="empty" style="padding:16px">Belum ada tambahan piutang 7 hari terakhir.</div>`}
   </div>`;
 }
 function userMenuPopoverHtml() {
@@ -484,6 +576,12 @@ function dashboard() {
     return `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${i < activeTicks ? "#ed0b68" : "var(--seg-gray)"}" stroke-width="9" stroke-linecap="round"/>`;
   }).join("");
 
+  const topClients = data.clients.map((c) => {
+    const unpaid = tx.filter((x) => x.client === c.id && (x.balanceApi ?? balanceTx(x)) > 0);
+    return { client: c, count: unpaid.length, sisa: unpaid.reduce((a, x) => a + (x.balanceApi ?? balanceTx(x)), 0) };
+  }).filter((x) => x.sisa > 0).sort((a, b) => b.sisa - a.sisa).slice(0, 5);
+  const topMax = topClients[0]?.sisa || 1;
+
   return `<div class="dashboard-shell">
     <div class="fiscalis-kpis">
       <div class="fkpi hero" role="button" tabindex="0" onclick="go('transactions')">
@@ -570,6 +668,11 @@ function dashboard() {
         </div>
       </div>
     </div>
+
+    <div class="dashboard-card">
+      <div class="dashboard-card-head"><h3>Piutang Terbesar (Top 5 Client)</h3><button type="button" class="btn ghost sm" onclick="go('clients')">Lihat Semua</button></div>
+      <div class="rank-list">${topClients.length ? topClients.map((r) => `<div class="rank-row" role="button" tabindex="0" onclick="openClient('${r.client.id}')">${clientAvatarHtml(r.client)}<div style="min-width:0"><div class="rank-name">${esc(r.client.name)}</div><div class="rank-sub">${r.count} nota belum lunas${r.client.pic ? ` · ${esc(r.client.pic)}` : ""}</div><div class="rank-bar"><i style="width:${Math.max(6, Math.round((r.sisa / topMax) * 100))}%"></i></div></div><div class="rank-amount num">${money(r.sisa)}</div></div>`).join("") : `<div class="empty">Semua client sudah lunas.</div>`}</div>
+    </div>
   </div>`;
 }
 
@@ -606,11 +709,11 @@ function filterClients() { const q = (document.getElementById("clientSearch")?.v
 
 function clientDetail(id) {
   const c = clientById(id), tx = data.tx.filter((t) => t.client === id).sort((a, b) => b.date.localeCompare(a.date));
-  const total = tx.reduce((a, t) => a + totalTx(t), 0), paid = tx.reduce((a, t) => a + paidTx(t.id), 0), credit = tx.reduce((a, t) => a + Math.max(0, paidTx(t.id) - totalTx(t)), 0);
-  return `<div class="pagehead"><button type="button" class="btn ghost" onclick="state.clientId=null;render()">← Kembali</button><div class="actions"><button type="button" class="btn primary" onclick="openClientPaymentPicker('${id}')">+ Pembayaran</button><button type="button" class="btn secondary" onclick="openTrxModal('${id}')">+ Piutang</button></div></div>
-  <div class="card"><div class="cardbody"><div class="clienthero"><div><div class="clientname">${esc(c.name)} <span class="badge green">Aktif</span></div><div class="muted" style="margin-top:6px">${esc(c.pic || "-")} · ${esc(c.phone || "-")} · ${esc(c.address || "-")}</div></div><div class="right"><div class="muted">Sisa Piutang</div><div class="num" style="font-size:24px;font-weight:700;color:var(--red)">${money(Math.max(0, total - paid))}</div>${credit ? `<div class="muted" style="margin-top:4px">Saldo Lebih ${money(credit)}</div>` : ""}</div></div>
+  const total = tx.reduce((a, t) => a + totalTx(t), 0), paid = tx.reduce((a, t) => a + paidTx(t.id), 0), sisa = Math.max(0, total - paid), credit = tx.reduce((a, t) => a + Math.max(0, paidTx(t.id) - totalTx(t)), 0);
+  return `<div class="pagehead"><button type="button" class="btn ghost" onclick="state.clientId=null;render()">← Kembali</button><div class="actions">${sisa > 0 ? `<button type="button" class="btn wa" onclick="tagihWaClient('${id}')">${uiIcon("wa")}<span>Tagih WA</span></button>` : ""}<button type="button" class="btn ghost" onclick="printClientStatement('${id}')">${uiIcon("printer")}<span>Cetak Rekap</span></button><button type="button" class="btn primary" onclick="openClientPaymentPicker('${id}')">+ Pembayaran</button><button type="button" class="btn secondary" onclick="openTrxModal('${id}')">+ Piutang</button></div></div>
+  <div class="card"><div class="cardbody"><div class="clienthero"><div><div class="clientname">${esc(c.name)} <span class="badge green">Aktif</span></div><div class="muted" style="margin-top:6px">${esc(c.pic || "-")} · ${esc(c.phone || "-")} · ${esc(c.address || "-")}</div></div><div class="right"><div class="muted">Sisa Piutang</div><div class="num" style="font-size:24px;font-weight:700;color:var(--red)">${money(sisa)}</div>${credit ? `<div class="muted" style="margin-top:4px">Saldo Lebih ${money(credit)}</div>` : ""}</div></div>
   <div class="mini-grid"><div class="mini"><div class="muted">Total Piutang</div><div class="v num">${money(total)}</div></div><div class="mini"><div class="muted">Total Dibayar</div><div class="v num" style="color:var(--green)">${money(paid)}</div></div><div class="mini"><div class="muted">Transaksi</div><div class="v num">${tx.length}</div></div></div></div></div>
-  <div class="card" style="margin-top:16px"><div class="cardhead"><h2>Riwayat Transaksi</h2></div><div class="cardbody">${tx.length ? `<div class="table-mobile-hidden"><table class="table"><thead><tr><th>No. Transaksi</th><th>Tanggal</th><th>Keterangan</th><th class="right">Total</th><th class="right">Sisa</th><th>Status</th></tr></thead><tbody>${tx.map((t) => `<tr class="clickable" onclick="openTrx('${t.id}')"><td><b style="color:var(--brand)">${esc(t.invoice)}</b></td><td>${fmtDate(t.date)}</td><td>${esc(t.note || "-")}</td><td class="right">${money(totalTx(t))}</td><td class="right">${money(balanceTx(t))}</td><td>${badge(statusTx(t))}</td></tr>`).join("")}</tbody></table></div><div class="mobile-list">${tx.map((t) => `<div class="mobile-data-card" onclick="openTrx('${t.id}')"><div class="mobile-data-top"><div><div class="mobile-data-title">${esc(t.invoice)}</div><div class="mobile-data-sub">${fmtDate(t.date)} · ${esc(t.note || "-")}</div></div>${badge(statusTx(t))}</div><div class="mobile-data-grid"><div><span>Total</span><b>${money(totalTx(t))}</b></div><div><span>Sisa</span><b>${money(balanceTx(t))}</b></div></div></div>`).join("")}</div>` : `<div class="empty">Belum ada transaksi.</div>`}</div></div>`;
+  <div class="card list-card" style="margin-top:16px"><div class="cardhead"><h2>Riwayat Transaksi</h2></div><div class="cardbody">${tx.length ? `<div class="table-mobile-hidden"><table class="table"><thead><tr><th>No. Transaksi</th><th>Tanggal</th><th>Keterangan</th><th class="right">Total</th><th class="right">Sisa</th><th>Status</th></tr></thead><tbody>${tx.map((t) => `<tr class="clickable" role="button" tabindex="0" onclick="openTrx('${t.id}')"><td><b style="color:var(--brand-text)">${esc(t.invoice)}</b></td><td>${fmtDate(t.date)}</td><td>${esc(t.note || "-")}</td><td class="right">${money(totalTx(t))}</td><td class="right">${money(balanceTx(t))}</td><td><div style="display:flex;gap:5px;flex-wrap:wrap">${badge(statusTx(t))}${agingBadgeHtml(t)}</div></td></tr>`).join("")}</tbody></table></div><div class="mobile-list">${tx.map((t) => `<div class="mobile-data-card" role="button" tabindex="0" onclick="openTrx('${t.id}')"><div class="mobile-data-top"><div><div class="mobile-data-title">${esc(t.invoice)}</div><div class="mobile-data-sub">${fmtDate(t.date)} · ${esc(t.note || "-")}</div></div><div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end">${badge(statusTx(t))}${agingBadgeHtml(t)}</div></div><div class="mobile-data-grid"><div><span>Total</span><b>${money(totalTx(t))}</b></div><div><span>Sisa</span><b>${money(balanceTx(t))}</b></div></div></div>`).join("")}</div>` : `<div class="empty">Belum ada transaksi.</div>`}</div></div>`;
 }
 
 function filterTxList(q) {
@@ -621,26 +724,62 @@ function filterTxList(q) {
     if (state.trxFilter === "LUNAS") return bal <= 0;
     if (state.trxFilter === "SEBAGIAN") return bal > 0 && paid > 0;
     if (state.trxFilter === "BELUM") return paid <= 0 && bal > 0;
+    if (state.trxFilter === "OVERDUE") return agingDays(t) > 14;
     return true;
   });
 }
 function transactionsPage() {
-  return `<div class="toolbar"><div class="filter-pills">${[["ALL", "Semua"], ["BELUM", "Belum Bayar"], ["SEBAGIAN", "Sebagian"], ["LUNAS", "Lunas"]].map(([k, l]) => `<button type="button" class="pill-btn ${state.trxFilter === k ? "active" : ""}" onclick="state.trxFilter='${k}';render()">${l}</button>`).join("")}</div><div class="actions"><div class="search"><span class="sico">${uiIcon("search")}</span><input id="trxSearch" oninput="filterTx()" placeholder="Cari invoice / client..."></div><button type="button" class="btn primary" onclick="openTrxModal()">+ Buat Piutang</button></div></div>
+  const overdueCnt = overdueTxList().length;
+  return `<div class="toolbar"><div class="filter-pills">${[["ALL", "Semua"], ["BELUM", "Belum Bayar"], ["SEBAGIAN", "Sebagian"], ["LUNAS", "Lunas"], ["OVERDUE", `Menunggak (>14 hr)${overdueCnt ? ` (${overdueCnt})` : ""}`]].map(([k, l]) => `<button type="button" class="pill-btn ${state.trxFilter === k ? "active" : ""}" onclick="state.trxFilter='${k}';render()">${l}</button>`).join("")}</div><div class="actions"><div class="search"><span class="sico">${uiIcon("search")}</span><input id="trxSearch" oninput="filterTx()" placeholder="Cari invoice / client..."></div><button type="button" class="btn ghost" onclick="exportTransactionsCsv()">${uiIcon("download")}<span>Export CSV</span></button><button type="button" class="btn primary" onclick="openTrxModal()">+ Buat Piutang</button></div></div>
   <div class="card list-card"><div class="cardbody" id="trxTable">${txListHtml(filterTxList(""))}</div></div>`;
+}
+function exportTransactionsCsv() {
+  const q = (document.getElementById("trxSearch")?.value || "").toLowerCase();
+  const arr = filterTxList(q);
+  if (!arr.length) return toast("Tidak ada transaksi untuk diekspor.");
+  const rows = arr.map((t) => {
+    const c = clientById(t.client), tot = t.totalApi ?? totalTx(t), bal = t.balanceApi ?? balanceTx(t), st = t.statusApi || statusTx(t);
+    return [t.invoice, c?.name || "-", t.date, t.note || "", tot, bal, st, agingDays(t) || 0, userDisplayName(t.createdBy)];
+  });
+  exportCsv(`transaksi-piutang-${new Date().toISOString().slice(0, 10)}.csv`, ["No. Invoice", "Client", "Tanggal", "Keterangan", "Total", "Sisa", "Status", "Umur (Hari)", "Diinput"], rows);
 }
 function txListHtml(arr) {
   if (!arr.length) return `<div class="empty">Transaksi tidak ditemukan.</div>`;
-  const desktop = `<div class="table-mobile-hidden"><table class="table"><thead><tr><th>No. Transaksi</th><th>Client</th><th>Tanggal</th><th>Keterangan</th><th class="right">Total</th><th class="right">Sisa</th><th>Status</th><th>Diinput</th></tr></thead><tbody>${arr.map((t) => { const c = clientById(t.client), tot = t.totalApi ?? totalTx(t), bal = t.balanceApi ?? balanceTx(t), st = t.statusApi || statusTx(t); return `<tr class="clickable" role="button" tabindex="0" onclick="openTrx('${t.id}')"><td><b style="color:var(--brand-text)">${esc(t.invoice)}</b></td><td><div style="display:flex;align-items:center;gap:8px">${clientAvatarHtml(c)}<span>${esc(c?.name || "-")}</span></div></td><td>${fmtDate(t.date)}</td><td>${esc(t.note || "-")}</td><td class="right">${money(tot)}</td><td class="right"><b>${money(bal)}</b></td><td>${badge(st)}</td><td>${esc(userDisplayName(t.createdBy))}</td></tr>`; }).join("")}</tbody></table></div>`;
-  const mobile = `<div class="mobile-list">${arr.map((t) => { const c = clientById(t.client), tot = t.totalApi ?? totalTx(t), bal = t.balanceApi ?? balanceTx(t), st = t.statusApi || statusTx(t); return `<div class="mobile-data-card" role="button" tabindex="0" onclick="openTrx('${t.id}')"><div class="mobile-data-top"><div style="display:flex;align-items:center;gap:9px;min-width:0">${clientAvatarHtml(c)}<div style="min-width:0"><div class="mobile-data-title ellipsis">${esc(t.invoice)}</div><div class="mobile-data-sub ellipsis">${esc(c?.name || "-")} · ${fmtDate(t.date)}</div></div></div>${badge(st)}</div><div class="mobile-data-grid"><div><span>Total</span><b>${money(tot)}</b></div><div><span>Sisa</span><b>${money(bal)}</b></div></div></div>`; }).join("")}</div>`;
+  const desktop = `<div class="table-mobile-hidden"><table class="table"><thead><tr><th>No. Transaksi</th><th>Client</th><th>Tanggal</th><th>Keterangan</th><th class="right">Total</th><th class="right">Sisa</th><th>Status</th><th>Diinput</th></tr></thead><tbody>${arr.map((t) => { const c = clientById(t.client), tot = t.totalApi ?? totalTx(t), bal = t.balanceApi ?? balanceTx(t), st = t.statusApi || statusTx(t); return `<tr class="clickable" role="button" tabindex="0" onclick="openTrx('${t.id}')"><td><b style="color:var(--brand-text)">${esc(t.invoice)}</b></td><td><div style="display:flex;align-items:center;gap:8px">${clientAvatarHtml(c)}<span>${esc(c?.name || "-")}</span></div></td><td>${fmtDate(t.date)}</td><td>${esc(t.note || "-")}</td><td class="right">${money(tot)}</td><td class="right"><b>${money(bal)}</b></td><td><div style="display:flex;gap:5px;flex-wrap:wrap">${badge(st)}${agingBadgeHtml(t)}</div></td><td>${esc(userDisplayName(t.createdBy))}</td></tr>`; }).join("")}</tbody></table></div>`;
+  const mobile = `<div class="mobile-list">${arr.map((t) => { const c = clientById(t.client), tot = t.totalApi ?? totalTx(t), bal = t.balanceApi ?? balanceTx(t), st = t.statusApi || statusTx(t); return `<div class="mobile-data-card" role="button" tabindex="0" onclick="openTrx('${t.id}')"><div class="mobile-data-top"><div style="display:flex;align-items:center;gap:9px;min-width:0">${clientAvatarHtml(c)}<div style="min-width:0"><div class="mobile-data-title ellipsis">${esc(t.invoice)}</div><div class="mobile-data-sub ellipsis">${esc(c?.name || "-")} · ${fmtDate(t.date)}</div></div></div><div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end">${badge(st)}${agingBadgeHtml(t)}</div></div><div class="mobile-data-grid"><div><span>Total</span><b>${money(tot)}</b></div><div><span>Sisa</span><b>${money(bal)}</b></div></div></div>`; }).join("")}</div>`;
   return desktop + mobile;
 }
 function filterTx() { const q = (document.getElementById("trxSearch")?.value || "").toLowerCase(); document.getElementById("trxTable").innerHTML = txListHtml(filterTxList(q)); }
 
+function filteredPayments() {
+  return [...data.payments].sort((a, b) => b.date.localeCompare(a.date)).filter((p) => (state.payFilter === "ALL" || p.method === state.payFilter) && matchPeriod(p.date, state.payPeriod));
+}
+function exportPaymentsCsv() {
+  const ps = filteredPayments();
+  if (!ps.length) return toast("Tidak ada pembayaran untuk diekspor.");
+  const rows = ps.map((p) => {
+    const t = txById(p.trx), c = clientById(t?.client);
+    return [p.date, t?.invoice || p.trx, c?.name || "-", p.type || "Pembayaran", p.method, p.amount, p.note || "", userDisplayName(p.by)];
+  });
+  exportCsv(`pembayaran-piutang-${new Date().toISOString().slice(0, 10)}.csv`, ["Tanggal", "No. Invoice", "Client", "Jenis", "Metode", "Nominal", "Catatan", "Diinput"], rows);
+}
 function paymentsPage() {
-  const ps = [...data.payments].sort((a, b) => b.date.localeCompare(a.date)).filter((p) => state.payFilter === "ALL" || p.method === state.payFilter);
+  const ps = filteredPayments();
+  const tfList = ps.filter((p) => p.method === "Transfer"), cashList = ps.filter((p) => p.method === "Cash");
+  const tfSum = tfList.reduce((a, p) => a + Number(p.amount || 0), 0), cashSum = cashList.reduce((a, p) => a + Number(p.amount || 0), 0);
   const desktop = ps.length ? `<div class="table-mobile-hidden"><table class="table"><thead><tr><th>Tanggal</th><th>Transaksi</th><th>Client</th><th>Jenis</th><th>Metode</th><th class="right">Nominal</th><th>Bukti</th><th>Input</th></tr></thead><tbody>${ps.map((p) => { const t = txById(p.trx), c = clientById(t?.client); return `<tr><td>${fmtDate(p.date)}</td><td><button type="button" style="border:0;background:none;color:var(--brand-text);font-weight:600;padding:0" onclick="openTrx('${p.trx}')">${esc(t?.invoice || p.trx)}</button></td><td><div style="display:flex;align-items:center;gap:8px">${clientAvatarHtml(c)}<span>${esc(c?.name || "-")}</span></div></td><td><b>${esc(p.type || "Pembayaran")}</b></td><td>${esc(p.method)}</td><td class="right"><b>${money(p.amount)}</b></td><td>${p.proof ? `<button type="button" class="btn ghost sm" onclick="viewProof('${esc(p.proof)}')">${uiIcon("image")}<span>Lihat</span></button>` : "-"}</td><td>${esc(userDisplayName(p.by))}</td></tr>`; }).join("")}</tbody></table></div>` : `<div class="empty">Belum ada pembayaran.</div>`;
-  const mobile = ps.length ? `<div class="mobile-list">${ps.map((p) => { const t = txById(p.trx), c = clientById(t?.client), bal = t ? balanceTx(t) : 0, st = t ? statusTx(t) : "-"; return `<div class="mobile-data-card" role="button" tabindex="0" onclick="openTrx('${p.trx}')"><div class="mobile-data-top"><div style="display:flex;align-items:center;gap:9px;min-width:0">${clientAvatarHtml(c)}<div style="min-width:0"><div class="mobile-data-title ellipsis">${esc(t?.invoice || p.trx)}</div><div class="mobile-data-sub ellipsis">${esc(c?.name || "-")} · ${esc(p.method)}</div></div></div>${badge(st)}</div><div class="mobile-data-grid"><div><span>Nominal Bayar</span><b style="color:var(--green)">${money(p.amount)}</b></div><div><span>Sisa Nota</span><b>${money(bal)}</b></div></div></div>`; }).join("")}</div>` : "";
-  return `<div class="toolbar"><div class="filter-pills">${[["ALL", "Semua Metode"], ["Transfer", "Transfer"], ["Cash", "Cash"]].map(([k, l]) => `<button type="button" class="pill-btn ${state.payFilter === k ? "active" : ""}" onclick="state.payFilter='${k}';render()">${l}</button>`).join("")}</div><span class="muted">Transfer: Admin &amp; User · Cash: Admin</span></div>
+  const mobile = ps.length ? `<div class="mobile-list">${ps.map((p) => { const t = txById(p.trx), c = clientById(t?.client), bal = t ? balanceTx(t) : 0, st = t ? statusTx(t) : "-"; return `<div class="mobile-data-card" role="button" tabindex="0" onclick="openTrx('${p.trx}')"><div class="mobile-data-top"><div style="display:flex;align-items:center;gap:9px;min-width:0">${clientAvatarHtml(c)}<div style="min-width:0"><div class="mobile-data-title ellipsis">${esc(t?.invoice || p.trx)}</div><div class="mobile-data-sub ellipsis">${esc(c?.name || "-")} · ${esc(p.method)} · ${fmtDate(p.date)}</div></div></div>${badge(st)}</div><div class="mobile-data-grid"><div><span>Nominal Bayar</span><b style="color:var(--green)">${money(p.amount)}</b></div><div><span>Sisa Nota</span><b>${money(bal)}</b></div></div></div>`; }).join("")}</div>` : "";
+  return `<div class="pay-summary-grid">
+    <div class="pay-sum-card"><div><div class="muted">Total Transfer (${tfList.length})</div><div class="ps-val num" style="color:var(--brand-text)">${money(tfSum)}</div></div><span class="badge green">Transfer</span></div>
+    <div class="pay-sum-card"><div><div class="muted">Total Cash (${cashList.length})</div><div class="ps-val num" style="color:var(--green)">${money(cashSum)}</div></div><span class="badge orange">Cash</span></div>
+  </div>
+  <div class="toolbar">
+    <div class="filter-pills">${[["ALL", "Semua Metode"], ["Transfer", "Transfer"], ["Cash", "Cash"]].map(([k, l]) => `<button type="button" class="pill-btn ${state.payFilter === k ? "active" : ""}" onclick="state.payFilter='${k}';render()">${l}</button>`).join("")}</div>
+    <div class="actions">
+      <div class="filter-pills">${[["ALL", "Semua"], ["TODAY", "Hari Ini"], ["THIS_MONTH", "Bulan Ini"], ["LAST_MONTH", "Bulan Lalu"]].map(([k, l]) => `<button type="button" class="pill-btn ${state.payPeriod === k ? "active" : ""}" onclick="state.payPeriod='${k}';render()">${l}</button>`).join("")}</div>
+      <button type="button" class="btn ghost" onclick="exportPaymentsCsv()">${uiIcon("download")}<span>Export CSV</span></button>
+    </div>
+  </div>
   <div class="card list-card"><div class="cardbody">${desktop}${mobile}</div></div>`;
 }
 
@@ -752,12 +891,13 @@ function loadPreviewDummy() {
     tx: [
       { id: "TRX-001", client: "CL-0001", date: dOff(1), invoice: "INV-20261209-001", note: "Cetak banner & sticker event", account: "R001", createdBy: "U001", items: [{ name: "Banner Flexi 280gr", spec: "3 × 1 m", qty: 4, unit: "m2", price: 75000, discount: 0 }, { name: "Sticker Vinyl Glossy", spec: "20 × 30 cm", qty: 100, unit: "Pcs", price: 5000, discount: 0 }] },
       { id: "TRX-002", client: "CL-0001", date: dOff(3), invoice: "INV-20261207-001", note: "Brosur promosi", account: "R001", createdBy: "U001", items: [{ name: "Brosur A4 Art Paper", spec: "2 Sisi", qty: 500, unit: "Pcs", price: 1500, discount: 0 }] },
-      { id: "TRX-003", client: "CL-0002", date: dOff(5), invoice: "INV-20261205-001", note: "Spanduk kegiatan", account: "R002", createdBy: "U002", items: [{ name: "Banner Flexi 280gr", spec: "4 × 1 m", qty: 6, unit: "m2", price: 50000, discount: 0 }] },
-      { id: "TRX-004", client: "CL-0004", date: dOff(2), invoice: "INV-20261208-001", note: "Paket branding pameran", account: "R002", createdBy: "U001", items: [{ name: "Banner Flexi 280gr", spec: "Backdrop 5 × 3 m", qty: 15, unit: "m2", price: 35000, discount: 5 }, { name: "Brosur A4 Art Paper", spec: "Lipat 3", qty: 1000, unit: "Pcs", price: 1500, discount: 10 }] }
+      { id: "TRX-003", client: "CL-0002", date: dOff(20), invoice: "INV-20261120-001", note: "Spanduk kegiatan", account: "R002", createdBy: "U002", items: [{ name: "Banner Flexi 280gr", spec: "4 × 1 m", qty: 6, unit: "m2", price: 50000, discount: 0 }] },
+      { id: "TRX-004", client: "CL-0004", date: dOff(35), invoice: "INV-20261105-001", note: "Paket branding pameran", account: "R002", createdBy: "U001", items: [{ name: "Banner Flexi 280gr", spec: "Backdrop 5 × 3 m", qty: 15, unit: "m2", price: 35000, discount: 5 }, { name: "Brosur A4 Art Paper", spec: "Lipat 3", qty: 1000, unit: "Pcs", price: 1500, discount: 10 }] }
     ],
     payments: [
       { id: "PAY-001", trx: "TRX-001", date: dOff(1), amount: 350000, method: "Transfer", account: "R001", proof: "", note: "DP", type: "DP / Uang Muka", by: "U001" },
-      { id: "PAY-002", trx: "TRX-002", date: dOff(2), amount: 750000, method: "Transfer", account: "R001", proof: "", note: "Lunas", type: "Pelunasan", by: "U001" }
+      { id: "PAY-002", trx: "TRX-002", date: dOff(2), amount: 750000, method: "Transfer", account: "R001", proof: "", note: "Lunas", type: "Pelunasan", by: "U001" },
+      { id: "PAY-003", trx: "TRX-003", date: dOff(18), amount: 100000, method: "Cash", account: "", proof: "", note: "Cicilan cash", type: "Pembayaran", by: "U001" }
     ]
   };
   apiDashboard = null;
@@ -870,7 +1010,7 @@ function trxModal() {
         <div class="trx-items-desktop"><table class="table"><thead><tr><th>No</th><th>Barang/Jasa</th><th>Spesifikasi</th><th class="right">Qty</th><th class="right">Harga</th><th class="right">Diskon</th><th class="right">Subtotal</th></tr></thead><tbody>${(t.items || []).map((i, n) => `<tr><td>${n + 1}</td><td>${esc(i.name)}</td><td>${esc(i.spec)}</td><td class="right">${i.qty} ${esc(i.unit)}</td><td class="right">${money(i.price)}</td><td class="right">${i.discount || 0}%</td><td class="right"><b>${money(i.qty * i.price * (1 - (i.discount || 0) / 100))}</b></td></tr>`).join("")}</tbody></table></div>
         <div class="trx-items-mobile">${(t.items || []).map((i, n) => `<div class="mobile-data-card"><div class="mobile-data-top"><b>${n + 1}. ${esc(i.name)}</b><b>${money(i.qty * i.price * (1 - (i.discount || 0) / 100))}</b></div><div class="mobile-data-sub">${esc(i.spec || "-")}</div><div class="mobile-data-grid"><div><span>Qty</span><b>${i.qty} ${esc(i.unit)}</b></div><div><span>Harga</span><b>${money(i.price)}</b></div></div></div>`).join("")}</div>
         <div class="summary"><div class="summarybox"><div class="sumline"><span>Total</span><b>${money(totalTx(t))}</b></div><div class="sumline"><span>Sudah dibayar</span><b style="color:var(--green)">${money(paidTx(t.id))}</b></div><div class="sumline total"><span>Sisa</span><span style="color:var(--red)">${money(balanceTx(t))}</span></div></div></div>
-        <div class="actions no-print" style="margin-top:16px"><button type="button" class="btn ghost" onclick="openPrintModal('${t.id}')">${uiIcon("printer")}<span>Print / PDF</span></button>${(session.role === "admin" || balanceTx(t) > 0) ? `<button type="button" class="btn primary" onclick="openPayment('${t.id}')">+ Pembayaran</button>` : ""}${session.role === "admin" || t.createdBy === session.id ? `<button type="button" class="btn ghost" onclick="openTrxModal('${t.client}','${t.id}')">Edit</button>` : ""}</div>
+        <div class="actions no-print" style="margin-top:16px"><button type="button" class="btn ghost" onclick="openPrintModal('${t.id}')">${uiIcon("printer")}<span>Print / PDF</span></button>${balanceTx(t) > 0 ? `<button type="button" class="btn wa" onclick="tagihWaTrx('${t.id}')">${uiIcon("wa")}<span>Tagih WA</span></button>` : ""}${(session.role === "admin" || balanceTx(t) > 0) ? `<button type="button" class="btn primary" onclick="openPayment('${t.id}')">+ Pembayaran</button>` : ""}${session.role === "admin" || t.createdBy === session.id ? `<button type="button" class="btn ghost" onclick="openTrxModal('${t.client}','${t.id}')">Edit</button>` : ""}</div>
       ` : `
         <div>${ps.length ? ps.map((p) => `<div style="padding:12px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;display:flex;justify-content:space-between;gap:10px"><div><b>${esc(p.type || "Pembayaran")}</b><div class="muted">${esc(p.method)} · ${fmtDate(p.date)}${p.note ? ` · ${esc(p.note)}` : ""}</div>${p.proof ? `<button type="button" class="btn ghost sm" style="margin-top:6px" onclick="viewProof('${esc(p.proof)}')">${uiIcon("image")}<span>Lihat bukti</span></button>` : (p.method === "Transfer" ? `<button type="button" class="btn ghost sm" style="margin-top:6px" onclick="uploadProof('${p.id}','${p.trx}')">${uiIcon("upload")}<span>Upload bukti</span></button>` : "")}</div><b class="num" style="color:var(--green);white-space:nowrap">${money(p.amount)}</b></div>`).join("") : `<div class="empty">Belum ada pembayaran.</div>`}</div>
         <div class="summary"><div class="summarybox"><div class="sumline total"><span>Total dibayar</span><span style="color:var(--green)">${money(paidTx(t.id))}</span></div></div></div>
@@ -1079,6 +1219,24 @@ async function saveUser() {
     state.modal = null; await loadFromApi(true); toast("✓ User + akun login berhasil dibuat");
   } catch (e) { console.error(e); toast("Gagal: " + (e.message || "Tidak dapat membuat User.")); }
   finally { if (btn) { btn.disabled = false; btn.textContent = "Buat User"; } }
+}
+
+function printClientStatement(clientId) {
+  const c = clientById(clientId); if (!c) return toast("Client tidak ditemukan.");
+  const unpaid = data.tx.filter((t) => t.client === clientId && (t.balanceApi ?? balanceTx(t)) > 0).sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  if (!unpaid.length) return toast("Semua nota client ini sudah lunas.");
+  const accs = (data.accounts || []).filter((a) => String(a.status || "").toLowerCase() === "aktif");
+  const totAll = unpaid.reduce((a, t) => a + (t.totalApi ?? totalTx(t)), 0);
+  const paidAll = unpaid.reduce((a, t) => a + (t.paidApi ?? paidTx(t.id)), 0);
+  const sisaAll = unpaid.reduce((a, t) => a + (t.balanceApi ?? balanceTx(t)), 0);
+  const todayStr = fmtDate(new Date().toISOString().slice(0, 10));
+  const rows = unpaid.map((t, n) => {
+    const tot = t.totalApi ?? totalTx(t), paid = t.paidApi ?? paidTx(t.id), sisa = t.balanceApi ?? balanceTx(t), age = agingDays(t);
+    return `<tr><td>${n + 1}</td><td><b>${esc(t.invoice)}</b></td><td>${fmtDate(t.date)}</td><td class="r">${age} hr</td><td>${esc(t.note || "-")}</td><td class="r">${money(tot)}</td><td class="r">${money(paid)}</td><td class="r"><b>${money(sisa)}</b></td></tr>`;
+  }).join("");
+  const w = window.open("", "_blank"); if (!w) return;
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Rekap Piutang - ${esc(c.name)}</title><style>*{box-sizing:border-box}body{margin:0;background:#f4f6f9;font-family:"Inter",Arial,sans-serif;color:#0f172a;font-variant-numeric:tabular-nums}.page{width:210mm;min-height:297mm;margin:0 auto;background:#fff}.invoice{padding:30px 34px;min-height:297mm;display:flex;flex-direction:column}.hero{background:linear-gradient(135deg,#2d0718,#5c0c30);color:#fff;border-radius:14px;padding:18px 22px;display:flex;justify-content:space-between;align-items:center}.hero-brand{display:flex;align-items:center;gap:12px}.hero-brand img{width:50px;height:50px;border-radius:10px;background:#fff;padding:4px;object-fit:contain}.hero h2{margin:0;font-size:20px}.hero small{font-size:10px;letter-spacing:1.6px;color:#ff85b8;font-weight:700}.info{display:flex;justify-content:space-between;gap:20px;margin-top:18px;padding:14px 16px;border:1px solid #e5e9f0;border-radius:12px;background:#f8fafc}table{width:100%;border-collapse:collapse;margin-top:18px;font-size:11px}thead th{padding:9px 7px;background:#f8fafc;border-bottom:1.5px solid #e5e9f0;color:#64748b;font-size:10px;text-transform:uppercase;text-align:left}td{padding:9px 7px;border-bottom:1px solid #e5e9f0}.r{text-align:right!important}.totals{margin-left:auto;width:280px;margin-top:16px;border:1px solid #e5e9f0;border-radius:12px;padding:12px 16px}.line{display:flex;justify-content:space-between;padding:4px 0;font-size:12px;color:#64748b}.line b{color:#0f172a}.line.total{border-top:1.5px solid #0f172a;margin-top:6px;padding-top:8px;font-size:15px;font-weight:700;color:#ed0b68}.bank{margin-top:18px;padding:13px 16px;border:1px solid #f7c6d8;border-left:4px solid #ed0b68;border-radius:12px;background:#fff1f6;font-size:11.5px;line-height:1.5}.sigs{display:flex;justify-content:space-between;gap:24px;margin-top:30px;padding:0 16px;text-align:center}.sig-col{width:170px}.sig-title{font-size:11px;color:#64748b;margin-bottom:50px}.sig-line{border-top:1.5px solid #0f172a;padding-top:5px;font-size:11.5px;font-weight:700}.foot{margin-top:auto;padding-top:14px;border-top:1px solid #e5e9f0;font-size:10px;color:#64748b;display:flex;justify-content:space-between}@page{size:A4;margin:0}@media print{body{background:#fff}}</style></head><body><div class="page"><div class="invoice"><div class="hero"><div class="hero-brand"><img src="${location.origin}/assets/logo.webp" alt="Logo"><div><h2>INDOMEDIA</h2><small>STATEMENT OF ACCOUNT · REKAP PIUTANG</small></div></div><div style="text-align:right"><div style="font-size:10px;opacity:.75">TANGGAL CETAK</div><div style="font-size:15px;font-weight:700;margin-top:2px">${todayStr}</div><div style="font-size:11px;opacity:.85">${unpaid.length} Nota Belum Lunas</div></div></div><div class="info"><div><div style="font-size:10px;color:#64748b;font-weight:700;text-transform:uppercase">Kepada Client</div><b style="font-size:14px">${esc(c.name)}</b><div style="font-size:11.5px;color:#64748b;margin-top:2px">${esc(c.pic || "-")} · ${esc(c.phone || "-")}</div><div style="font-size:11.5px;color:#64748b">${esc(c.address || "-")}</div></div><div style="text-align:right"><div style="font-size:10px;color:#64748b;font-weight:700;text-transform:uppercase">Total Sisa Piutang</div><div style="font-size:20px;font-weight:800;color:#ed0b68;margin-top:4px">${money(sisaAll)}</div></div></div><table><thead><tr><th>No</th><th>No. Invoice</th><th>Tanggal</th><th class="r">Umur</th><th>Keterangan</th><th class="r">Total</th><th class="r">Dibayar</th><th class="r">Sisa</th></tr></thead><tbody>${rows}</tbody></table><div class="totals"><div class="line"><span>Total Tagihan</span><b>${money(totAll)}</b></div><div class="line"><span>Total Dibayar</span><b>${money(paidAll)}</b></div><div class="line total"><span>Sisa Akhir</span><span>${money(sisaAll)}</span></div></div>${accs.length ? `<div class="bank"><b style="color:#0f172a">Rekening Pembayaran Transfer</b><br>${accs.map((a) => `${esc(a.bank)} · <b>${esc(a.number)}</b> a.n. ${esc(a.owner)}`).join("<br>")}</div>` : ""}<div class="sigs"><div class="sig-col"><div class="sig-title">Penerima,</div><div class="sig-line">${esc(c.name)}</div></div><div class="sig-col"><div class="sig-title">Hormat Kami,</div><div class="sig-line">INDOMEDIA</div></div></div><div class="foot"><span>Mohon konfirmasi setelah melakukan transfer.</span><span>Dicetak oleh ${esc(session?.name || "-")} · INDOMEDIA PIUTANG</span></div></div></div><script>window.onload=()=>window.print()<\/script></body></html>`);
+  w.document.close();
 }
 
 function printInvoice(id, format = "a4") {
