@@ -115,7 +115,7 @@ body {
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 .num, .kpi-value, .rank-amount, .right { font-variant-numeric: tabular-nums; }
-button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, [role="button"]:focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: 2px;
 }
@@ -573,11 +573,11 @@ html[data-sidebar="collapsed"] .main { margin-left: 76px; }
 .login-hero p { margin: 2px 0 0; font-size: 10.5px; letter-spacing: 1.6px; color: #ff99c2; font-weight: 700; }
 .login-body { padding: 24px 26px 26px; }
 .pw-wrap { position: relative; }
-.pw-wrap input { padding-right: 44px; }
+.pw-wrap input { padding-right: 48px; }
 .pw-toggle {
-  position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+  position: absolute; right: 2px; top: 50%; transform: translateY(-50%);
   border: 0; background: transparent; color: var(--muted);
-  width: 36px; height: 36px; border-radius: 8px; display: grid; place-items: center; font-size: 15px;
+  width: 44px; height: 44px; border-radius: 8px; display: grid; place-items: center; font-size: 15px;
 }
 .pw-toggle:hover { color: var(--ink); background: var(--surface-2); }
 .toast { position: fixed; right: 20px; bottom: 20px; background: var(--ink); color: var(--surface); padding: 10px 14px; border-radius: 9px; box-shadow: var(--shadow-lg); display: none; z-index: 80; font-size: 12.5px; font-weight: 500; }
@@ -620,7 +620,8 @@ html[data-sidebar="collapsed"] .main { margin-left: 76px; }
   .mobile-brand strong { font-size: 12px !important; }
   .mobile-brand small { font-size: 7.5px !important; }
   .topbar-right { gap: 4px; }
-  .topbar-right .theme-btn { min-width: 44px; min-height: 44px; padding: 0; font-size: 12px; border-radius: 11px; justify-content: center; }
+  .topbar-right .theme-btn, .login-page .theme-btn { min-width: 44px; min-height: 44px; padding: 0; font-size: 12px; border-radius: 11px; justify-content: center; }
+  .field input { min-height: 44px; }
   .topbar-right .user-pill { min-height: 44px; padding: 4px 10px 4px 6px; font-size: 11px; gap: 5px; }
   .topbar-right .user-pill .up-ico { width: 24px; height: 24px; font-size: 10.5px; }
   .dash-popover {
@@ -653,7 +654,7 @@ html[data-sidebar="collapsed"] .main { margin-left: 76px; }
     padding: 6px 2px; border-radius: 14px; height: 50px;
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
   }
-  .mobilebar button.active { color: var(--brand); background: var(--brand-soft); font-weight: 600; }
+  .mobilebar button.active { color: var(--brand-text); background: var(--brand-soft); font-weight: 600; }
   .mobilebar button.dock-center {
     width: 54px; height: 54px; margin-top: -22px; border-radius: 18px;
     background: linear-gradient(135deg, #ff3385 0%, #ed0b68 100%);
@@ -667,7 +668,7 @@ html[data-sidebar="collapsed"] .main { margin-left: 76px; }
     padding: 14px 12px; display: flex; align-items: center; gap: 10px;
     font-size: 13px; font-weight: 600; color: var(--ink); text-align: left;
   }
-  .mobile-more-item.active { border-color: var(--brand); background: var(--brand-soft); color: var(--brand); }
+  .mobile-more-item.active { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-text); }
   .formgrid, .mini-grid { grid-template-columns: 1fr; }
   .itemrow { grid-template-columns: 1fr 1fr; }
   .itemrow .isubtotal, .itemrow .remove { grid-column: 1 / -1; }

@@ -390,7 +390,7 @@ function notifPopoverHtml() {
   return `<div class="dash-popover">
     <div style="padding:8px 10px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center">
       <div><b>Piutang 7 Hari Terakhir</b><div class="muted">${list.length} transaksi · ${money(totalWeek)}</div></div>
-      <button type="button" class="close" style="width:24px;height:24px;font-size:14px" onclick="state.notifOpen=false;render()">×</button>
+      <button type="button" class="close" aria-label="Tutup notifikasi" style="width:24px;height:24px;font-size:14px" onclick="state.notifOpen=false;render()">×</button>
     </div>
     ${list.length ? list.slice(0, 8).map((t) => `<div class="dash-pop-item" role="button" tabindex="0" onclick="state.notifOpen=false;openTrx('${t.id}')"><div><b style="color:var(--brand-text)">${esc(t.invoice)}</b><div class="muted">${esc(clientById(t.client)?.name || "-")} · ${fmtDate(t.date)}</div></div><b class="num">${money(t.totalApi ?? totalTx(t))}</b></div>`).join("") : `<div class="empty" style="padding:16px">Belum ada tambahan piutang 7 hari terakhir.</div>`}
   </div>`;
