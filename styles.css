@@ -604,6 +604,104 @@ html[data-sidebar="collapsed"] .main { margin-left: 76px; }
 .toast { position: fixed; right: 20px; bottom: 20px; background: var(--ink); color: var(--surface); padding: 10px 14px; border-radius: 9px; box-shadow: var(--shadow-lg); display: none; z-index: 80; font-size: 12.5px; font-weight: 500; }
 .toast.show { display: block; }
 
+/* Login -> Dashboard Bottom-to-Top Morph Transition */
+.login-page.login-exit {
+  animation: loginMorphOut 0.24s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+.login-page.login-exit .login-card {
+  animation: loginCardMorphOut 0.24s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+.app.morph-enter .main {
+  animation: morphUpShell 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+.app.morph-enter .sidebar {
+  animation: morphSideIn 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.app.morph-enter .content > * {
+  animation: morphCardUp 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.app.morph-enter .content > *:nth-child(2) { animation-delay: 0.04s; }
+.app.morph-enter .content > *:nth-child(3) { animation-delay: 0.08s; }
+.app.morph-enter .content > *:nth-child(4) { animation-delay: 0.12s; }
+.app.morph-enter .mobilebar {
+  animation: morphDockUp 0.44s cubic-bezier(0.22, 1, 0.36, 1) 0.06s both;
+}
+@keyframes loginMorphOut {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@keyframes loginCardMorphOut {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(-28px) scale(0.95); }
+}
+@keyframes morphUpShell {
+  from { opacity: 0; transform: translateY(42px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes morphCardUp {
+  from { opacity: 0; transform: translateY(28px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes morphSideIn {
+  from { opacity: 0; transform: translateX(-16px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes morphDockUp {
+  from { opacity: 0; transform: translateY(24px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Smooth Light <-> Dark Theme Transition */
+html.theme-switching,
+html.theme-switching body,
+html.theme-switching .login-page,
+html.theme-switching .login-card,
+html.theme-switching .sidebar,
+html.theme-switching .topbar,
+html.theme-switching .mobilebar,
+html.theme-switching .card,
+html.theme-switching .fkpi,
+html.theme-switching .dashboard-card,
+html.theme-switching .mobile-data-card,
+html.theme-switching .modalbox,
+html.theme-switching .dash-popover,
+html.theme-switching .btn,
+html.theme-switching .pill-btn,
+html.theme-switching .theme-btn,
+html.theme-switching .sb-foot-btn,
+html.theme-switching .sb-theme-switch,
+html.theme-switching .sb-theme-opt,
+html.theme-switching .nav button,
+html.theme-switching .field input,
+html.theme-switching .field select,
+html.theme-switching .field textarea,
+html.theme-switching .search,
+html.theme-switching .top-search-input,
+html.theme-switching .seg-metric,
+html.theme-switching .table th,
+html.theme-switching .table td,
+html.theme-switching .badge,
+html.theme-switching .hint,
+html.theme-switching .user-pill,
+html.theme-switching .toast {
+  transition:
+    background-color 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+    color 0.3s ease,
+    border-color 0.3s ease,
+    box-shadow 0.35s ease,
+    fill 0.3s ease,
+    stroke 0.3s ease !important;
+}
+html.theme-switching .theme-btn .uiico,
+html.theme-switching .sb-theme-opt.active .uiico {
+  animation: themeIconSpin 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes themeIconSpin {
+  from { transform: rotate(-35deg) scale(0.82); opacity: 0.55; }
+  to { transform: rotate(0deg) scale(1); opacity: 1; }
+}
+
 /* Mobile */
 .mobile-page-head { display: none; }
 .mobile-brand, .mobilebar, .mobile-list, .trx-items-mobile { display: none; }

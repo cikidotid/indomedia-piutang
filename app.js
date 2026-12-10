@@ -268,11 +268,21 @@ function uiIcon(name) {
   };
   return `<svg class="uiico" viewBox="0 0 24 24" aria-hidden="true">${paths[name] || ""}</svg>`;
 }
-function setTheme(next) {
-  document.documentElement.setAttribute("data-theme", next === "dark" ? "dark" : "light");
-  try { localStorage.setItem("indomedia_theme", next === "dark" ? "dark" : "light"); } catch (e) {}
-  render();
+function applyThemeSmooth(next) {
+  const target = next === "dark" ? "dark" : "light";
+  if (getTheme() === target) return;
+  const rootEl = document.documentElement;
+  const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!reduced) {
+    rootEl.classList.add("theme-switching");
+    clearTimeout(applyThemeSmooth._t);
+    applyThemeSmooth._t = setTimeout(() => rootEl.classList.remove("theme-switching"), 400);
+  }
+  rootEl.setAttribute("data-theme", target);
+  try { localStorage.setItem("indomedia_theme", target); } catch (e) {}
+  updateThemeButton();
 }
+function setTheme(next) { applyThemeSmooth(next); }
 function isSidebarCollapsed() { return document.documentElement.getAttribute("data-sidebar") === "collapsed"; }
 function toggleSidebar() {
   const next = isSidebarCollapsed() ? "expanded" : "collapsed";
@@ -285,9 +295,15 @@ function toggleSidebar() {
   }
 }
 function getTheme() { return document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light"; }
-function toggleTheme() { const next = getTheme() === "dark" ? "light" : "dark"; document.documentElement.setAttribute("data-theme", next); try { localStorage.setItem("indomedia_theme", next); } catch (e) {} updateThemeButton(); }
+function toggleTheme() { applyThemeSmooth(getTheme() === "dark" ? "light" : "dark"); }
 function themeButtonHtml() { const dark = getTheme() === "dark"; return `<button type="button" class="theme-btn" id="themeBtn" onclick="toggleTheme()" aria-label="${dark ? "Ganti ke mode terang" : "Ganti ke mode gelap"}" title="Ganti tema Terang / Gelap">${uiIcon(dark ? "sun" : "moon")}<span class="mode-label">${dark ? "Terang" : "Gelap"}</span></button>`; }
-function updateThemeButton() { const dark = getTheme() === "dark", tb = document.getElementById("themeBtn"); if (tb) { tb.setAttribute("aria-label", dark ? "Ganti ke mode terang" : "Ganti ke mode gelap"); tb.innerHTML = `${uiIcon(dark ? "sun" : "moon")}<span class="mode-label">${dark ? "Terang" : "Gelap"}</span>`; } }
+function updateThemeButton() {
+  const dark = getTheme() === "dark", tb = document.getElementById("themeBtn");
+  if (tb) { tb.setAttribute("aria-label", dark ? "Ganti ke mode terang" : "Ganti ke mode gelap"); tb.innerHTML = `${uiIcon(dark ? "sun" : "moon")}<span class="mode-label">${dark ? "Terang" : "Gelap"}</span>`; }
+  document.querySelectorAll(".sb-theme-opt").forEach((btn, idx) => {
+    btn.classList.toggle("active", idx === (dark ? 1 : 0));
+  });
+}
 
 /* =========================
  * ICONS & ILLUSTRATIONS
@@ -342,7 +358,7 @@ function render() {
   const emailDisplay = session.email || authUser?.email || `${session.username || "admin"}@indomedia.id`;
   const headingText = state.page === "dashboard" ? `Halo, ${esc(session.name)}` : pageTitle();
 
-  root.innerHTML = `<div class="app">
+  root.innerHTML = `<div class="app${state.justLoggedIn ? " morph-enter" : ""}">
     <aside class="sidebar">
       <div class="sidebar-head">
         <div class="brand"><div class="brandmark"><img src="assets/logo.webp" alt="INDOMEDIA" width="38" height="38"></div><div><strong>INDOMEDIA</strong><small>PIUTANG</small></div></div>
@@ -868,7 +884,16 @@ async function login() {
     const { data, error } = await sb.auth.signInWithPassword({ email, password }); if (error) throw error;
     authUser = data.user; await loadAuthProfile();
     if (!session) throw new Error("Akun berhasil login, tetapi belum terhubung ke data User.");
-    state.page = "dashboard"; render();
+    const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const lpEl = document.querySelector(".login-page");
+    if (lpEl && !reduced) {
+      lpEl.classList.add("login-exit");
+      await new Promise((r) => setTimeout(r, 210));
+    }
+    state.page = "dashboard";
+    state.justLoggedIn = !reduced;
+    render();
+    state.justLoggedIn = false;
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     loadFromApi();
   } catch (e) { console.error(e); showLoginError(e.message || "Login gagal."); }
