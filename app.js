@@ -884,7 +884,7 @@ function openClient(id) { state.clientId = id; state.page = "clients"; render();
 function go(p) { state.page = p; state.clientId = null; state.trxId = null; state.modal = null; state.notifOpen = false; state.userMenuOpen = false; render(); }
 let curtainBusy = false;
 function isReducedMotion() { return Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches); }
-function waitCurtain(el, fallbackMs = 850) {
+function waitCurtain(el, fallbackMs = 1050) {
   return new Promise((resolve) => {
     let done = false;
     const finish = () => { if (done) return; done = true; el.removeEventListener("transitionend", onEnd); clearTimeout(timer); resolve(); };
@@ -936,7 +936,7 @@ async function logout() {
       await new Promise((r) => requestAnimationFrame(r));
       curtain.classList.remove("from-top");
       curtain.classList.add("slide-down");
-      await Promise.all([waitCurtain(curtain, 850), signOutPromise]);
+      await Promise.all([waitCurtain(curtain, 1050), signOutPromise]);
       authUser = null; session = null; state.page = "dashboard"; state.modal = null;
       renderLogin();
       curtain.remove();
@@ -982,10 +982,16 @@ async function login() {
       document.body.appendChild(lpEl);
       state.page = "dashboard";
       render();
+      const contentEl = document.querySelector(".content");
+      if (contentEl) contentEl.classList.add("curtain-reveal");
       lpEl.getBoundingClientRect();
-      requestAnimationFrame(() => lpEl.classList.add("slide-up"));
-      await waitCurtain(lpEl, 850);
+      requestAnimationFrame(() => {
+        lpEl.classList.add("slide-up");
+        if (contentEl) contentEl.classList.add("curtain-reveal-in");
+      });
+      await waitCurtain(lpEl, 1050);
       lpEl.remove();
+      if (contentEl) contentEl.classList.remove("curtain-reveal", "curtain-reveal-in");
     } else {
       state.page = "dashboard";
       render();
