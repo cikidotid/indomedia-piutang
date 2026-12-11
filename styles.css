@@ -128,10 +128,32 @@ button { cursor: pointer; }
 .money { white-space: nowrap; }
 .money i {
   font-style: normal;
-  font-size: 0.72em;
-  opacity: 0.6;
+  font-size: 0.7em;
+  opacity: 0.55;
   font-weight: 500;
   margin-right: 2px;
+}
+.inv-code,
+.mobile-data-title.inv-code {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  letter-spacing: 0.01em;
+}
+button.inv-code, a.inv-code, .inv-code.clickable {
+  border: 0;
+  background: none;
+  padding: 0;
+  transition: color 0.12s;
+}
+button.inv-code:hover, a.inv-code:hover, .inv-code.clickable:hover {
+  color: var(--brand-text);
+  text-decoration: underline;
+}
+.modalhead b.inv-code {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
 }
 button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, [role="button"]:focus-visible {
   outline: 2px solid var(--brand);
@@ -265,6 +287,7 @@ html[data-sidebar="collapsed"] .main { margin-left: 76px; }
 }
 .dash-pop-item { padding: 9px 10px; border-radius: 9px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .dash-pop-item:hover { background: var(--surface-hover); }
+.dash-pop-item > .num { font-size: 14px; font-weight: 700; color: var(--ink); white-space: nowrap; }
 
 .theme-btn, .dashboard-select {
   border: 1px solid var(--line); background: var(--surface); color: var(--ink-2);
@@ -360,6 +383,8 @@ html[data-sidebar="collapsed"] .main { margin-left: 76px; }
 .table th { text-align: left; color: var(--muted); font-weight: 500; padding: 10px 10px; border-bottom: 1px solid var(--line); font-size: 12px; }
 .table th.right { text-align: right; }
 .table td { padding: 12px 10px; border-bottom: 1px solid var(--line); }
+.table td.right { font-size: 14px; font-weight: 600; color: var(--ink); }
+.table td.right b, .table td.right strong { font-weight: 700; color: var(--ink); }
 .table tbody tr:last-child td { border-bottom: 0; }
 .table tbody tr.clickable { cursor: pointer; }
 .table tbody tr.clickable:hover td { background: var(--surface-hover); }
@@ -766,8 +791,8 @@ html.theme-switching .sb-theme-opt.active .uiico {
 .mobile-data-title { font-weight: 600; font-size: 13px; }
 .mobile-data-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
 .mobile-data-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--line); }
-.mobile-data-grid span { display: block; color: var(--muted); font-size: 10.5px; }
-.mobile-data-grid b { display: block; margin-top: 2px; font-size: 12.5px; }
+.mobile-data-grid > div > span { display: block; color: var(--muted); font-size: 10.5px; }
+.mobile-data-grid b { display: block; margin-top: 2px; font-size: 14px; font-weight: 700; color: var(--ink); }
 
 @media (max-width: 1120px) {
   .fiscalis-kpis { grid-template-columns: repeat(2, 1fr); }
