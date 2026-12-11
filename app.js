@@ -400,7 +400,7 @@ function render() {
   const emailDisplay = session.email || authUser?.email || `${session.username || "admin"}@indomedia.id`;
   const headingText = state.page === "dashboard" ? `Halo, ${esc(session.name)}` : pageTitle();
 
-  root.innerHTML = `<div class="app${state.enterAnim ? " entering" : ""}">
+  root.innerHTML = `<div class="app">
     <aside class="sidebar">
       <div class="sidebar-head">
         <div class="brand"><div class="brandmark"><img src="assets/logo.webp" alt="INDOMEDIA" width="38" height="38"></div><div><strong>INDOMEDIA</strong><small>PIUTANG</small></div></div>
@@ -882,34 +882,21 @@ function usersPage() {
 function openTrx(id) { state.trxId = id; state.modal = "trx"; render(); }
 function openClient(id) { state.clientId = id; state.page = "clients"; render(); }
 function go(p) { state.page = p; state.clientId = null; state.trxId = null; state.modal = null; state.notifOpen = false; state.userMenuOpen = false; render(); }
+let curtainBusy = false;
 function isReducedMotion() { return Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches); }
-async function logout() {
-  const reduced = isReducedMotion();
-  const appEl = document.querySelector(".app");
-  if (appEl && !reduced) {
-    appEl.classList.add("leaving");
-    await new Promise((r) => setTimeout(r, 180));
-  }
-  if (sb) { try { await sb.auth.signOut(); } catch (e) { console.error(e); } }
-  authUser = null; session = null; state.page = "dashboard"; state.modal = null;
-  state.loginEnterAnim = !reduced;
-  render();
-  state.loginEnterAnim = false;
-  if (!reduced) setTimeout(() => document.querySelector(".login-card")?.classList.remove("entering"), 340);
+function waitCurtain(el, fallbackMs = 850) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => { if (done) return; done = true; el.removeEventListener("transitionend", onEnd); clearTimeout(timer); resolve(); };
+    const onEnd = (e) => { if (e.target === el && e.propertyName === "transform") finish(); };
+    el.addEventListener("transitionend", onEnd);
+    const timer = setTimeout(finish, fallbackMs);
+  });
 }
-
-function togglePwVis() {
-  const inp = document.getElementById("lp"), btn = document.getElementById("pwToggleBtn");
-  if (!inp || !btn) return;
-  const show = inp.type === "password";
-  inp.type = show ? "text" : "password";
-  btn.innerHTML = uiIcon(show ? "eyeOff" : "eye");
-  btn.setAttribute("aria-label", show ? "Sembunyikan password" : "Tampilkan password");
-}
-function renderLogin() {
-  document.getElementById("root").innerHTML = `<main class="login-page">
+function loginPageHtml() {
+  return `<main class="login-page">
     <div style="position:absolute;top:16px;right:16px">${themeButtonHtml()}</div>
-    <section class="login-card${state.loginEnterAnim ? " entering" : ""}" aria-label="Masuk Indomedia Piutang">
+    <section class="login-card" aria-label="Masuk Indomedia Piutang">
       <div class="login-hero">
         <div class="brandmark"><img src="assets/logo.webp" alt="Logo Indomedia" width="52" height="52"></div>
         <div><h1>INDOMEDIA</h1><p>SISTEM PIUTANG</p></div>
@@ -931,10 +918,55 @@ function renderLogin() {
     </section>
   </main>`;
 }
+async function logout() {
+  if (curtainBusy) return;
+  curtainBusy = true;
+  const reduced = isReducedMotion();
+  const signOutPromise = sb ? sb.auth.signOut().catch((e) => console.error(e)) : Promise.resolve();
+  try {
+    if (!reduced) {
+      const wrap = document.createElement("div");
+      wrap.innerHTML = loginPageHtml();
+      const curtain = wrap.firstElementChild;
+      curtain.classList.add("login-curtain", "from-top");
+      curtain.setAttribute("aria-hidden", "true");
+      curtain.querySelectorAll("[id]").forEach((n) => n.removeAttribute("id"));
+      document.body.appendChild(curtain);
+      curtain.getBoundingClientRect();
+      await new Promise((r) => requestAnimationFrame(r));
+      curtain.classList.remove("from-top");
+      curtain.classList.add("slide-down");
+      await Promise.all([waitCurtain(curtain, 850), signOutPromise]);
+      authUser = null; session = null; state.page = "dashboard"; state.modal = null;
+      renderLogin();
+      curtain.remove();
+    } else {
+      await signOutPromise;
+      authUser = null; session = null; state.page = "dashboard"; state.modal = null;
+      render();
+    }
+  } finally {
+    curtainBusy = false;
+  }
+}
+
+function togglePwVis() {
+  const inp = document.getElementById("lp"), btn = document.getElementById("pwToggleBtn");
+  if (!inp || !btn) return;
+  const show = inp.type === "password";
+  inp.type = show ? "text" : "password";
+  btn.innerHTML = uiIcon(show ? "eyeOff" : "eye");
+  btn.setAttribute("aria-label", show ? "Sembunyikan password" : "Tampilkan password");
+}
+function renderLogin() {
+  document.getElementById("root").innerHTML = loginPageHtml();
+}
 async function login() {
+  if (curtainBusy) return;
   if (!SUPABASE_ENABLED || !sb) return toast("Supabase belum dikonfigurasi");
   const email = document.getElementById("lu").value.trim(), password = document.getElementById("lp").value;
   if (!email || !password) return showLoginError("Email dan password wajib diisi.");
+  curtainBusy = true;
   const btn = document.getElementById("loginBtn"); if (btn) { btn.disabled = true; btn.textContent = "Memproses..."; }
   try {
     const { data, error } = await sb.auth.signInWithPassword({ email, password }); if (error) throw error;
@@ -942,18 +974,24 @@ async function login() {
     if (!session) throw new Error("Akun berhasil login, tetapi belum terhubung ke data User.");
     await loadFromApi(true, true);
     const reduced = isReducedMotion();
-    const cardEl = document.querySelector(".login-card");
-    if (cardEl && !reduced) {
-      cardEl.classList.add("leaving");
-      await new Promise((r) => setTimeout(r, 200));
+    const lpEl = !reduced ? document.querySelector(".login-page") : null;
+    if (lpEl) {
+      lpEl.classList.add("login-curtain");
+      lpEl.setAttribute("aria-hidden", "true");
+      lpEl.querySelectorAll("[id]").forEach((n) => n.removeAttribute("id"));
+      document.body.appendChild(lpEl);
+      state.page = "dashboard";
+      render();
+      lpEl.getBoundingClientRect();
+      requestAnimationFrame(() => lpEl.classList.add("slide-up"));
+      await waitCurtain(lpEl, 850);
+      lpEl.remove();
+    } else {
+      state.page = "dashboard";
+      render();
     }
-    state.page = "dashboard";
-    state.enterAnim = !reduced;
-    render();
-    state.enterAnim = false;
-    if (!reduced) setTimeout(() => document.querySelector(".app")?.classList.remove("entering"), 380);
   } catch (e) { console.error(e); showLoginError(e.message || "Login gagal."); }
-  finally { if (btn) { btn.disabled = false; btn.textContent = "Masuk ke Dashboard"; } }
+  finally { curtainBusy = false; if (btn) { btn.disabled = false; btn.textContent = "Masuk ke Dashboard"; } }
 }
 function showLoginError(msg) { const e = document.getElementById("loginerr"); if (e) { e.textContent = msg; e.style.display = "block"; } else toast(msg); }
 async function loadAuthProfile() {

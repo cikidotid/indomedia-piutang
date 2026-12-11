@@ -604,38 +604,25 @@ html[data-sidebar="collapsed"] .main { margin-left: 76px; }
 .toast { position: fixed; right: 20px; bottom: 20px; background: var(--ink); color: var(--surface); padding: 10px 14px; border-radius: 9px; box-shadow: var(--shadow-lg); display: none; z-index: 80; font-size: 12.5px; font-weight: 500; }
 .toast.show { display: block; }
 
-/* Vertical Login <-> Dashboard Transitions (transform + opacity only) */
-.login-card.leaving {
-  animation: loginCardLeave 200ms ease-in forwards;
-  will-change: transform, opacity;
+/* Curtain Slide Overlay (Login <-> Dashboard, 800ms inertia) */
+.login-curtain {
+  position: fixed !important;
+  inset: 0;
+  z-index: 90;
+  will-change: transform;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.25);
+  transform: translateY(0);
+  transition: transform 800ms cubic-bezier(0.22, 1, 0.36, 1);
 }
-.app.entering {
-  animation: appEnterUp 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  will-change: transform, opacity;
+.login-curtain.slide-up {
+  transform: translateY(-100%);
+  pointer-events: none;
 }
-.app.leaving {
-  animation: appLeaveDown 180ms ease-in forwards;
-  will-change: transform, opacity;
+.login-curtain.from-top {
+  transform: translateY(-100%);
 }
-.login-card.entering {
-  animation: loginCardEnterDown 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  will-change: transform, opacity;
-}
-@keyframes loginCardLeave {
-  from { opacity: 1; transform: translateY(0); }
-  to { opacity: 0; transform: translateY(-20px); }
-}
-@keyframes appEnterUp {
-  from { opacity: 0; transform: translateY(24px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-@keyframes appLeaveDown {
-  from { opacity: 1; transform: translateY(0); }
-  to { opacity: 0; transform: translateY(16px); }
-}
-@keyframes loginCardEnterDown {
-  from { opacity: 0; transform: translateY(-20px); }
-  to { opacity: 1; transform: translateY(0); }
+.login-curtain.slide-down {
+  transform: translateY(0);
 }
 
 /* Circular Wipe View Transition for Light <-> Dark Mode */
