@@ -604,59 +604,37 @@ html[data-sidebar="collapsed"] .main { margin-left: 76px; }
 .toast { position: fixed; right: 20px; bottom: 20px; background: var(--ink); color: var(--surface); padding: 10px 14px; border-radius: 9px; box-shadow: var(--shadow-lg); display: none; z-index: 80; font-size: 12.5px; font-weight: 500; }
 .toast.show { display: block; }
 
-/* Login -> Dashboard Staggered Blur-Morph Reveal (inspired by animated UI) */
-.login-page.login-exit {
-  animation: loginMorphOut 0.36s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+/* Vertical Login <-> Dashboard Transitions (transform + opacity only) */
+.login-card.leaving {
+  animation: loginCardLeave 200ms ease-in forwards;
+  will-change: transform, opacity;
 }
-.login-page.login-exit .login-card {
-  animation: loginCardMorphOut 0.36s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+.app.entering {
+  animation: appEnterUp 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
 }
-.app.morph-enter .main {
-  animation: morphUpShell 0.68s cubic-bezier(0.22, 1, 0.36, 1) both;
+.app.leaving {
+  animation: appLeaveDown 180ms ease-in forwards;
+  will-change: transform, opacity;
 }
-.app.morph-enter .sidebar {
-  animation: morphSideIn 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
+.login-card.entering {
+  animation: loginCardEnterDown 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
 }
-.app.morph-enter .mobilebar {
-  animation: morphDockUp 0.62s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
+@keyframes loginCardLeave {
+  from { opacity: 1; transform: translateY(0); }
+  to { opacity: 0; transform: translateY(-20px); }
 }
-.app.morph-enter .fkpi,
-.app.morph-enter .dashboard-main-grid > *,
-.app.morph-enter .dashboard-bottom-grid > *,
-.app.morph-enter .content > .card {
-  animation: morphCardCascade 0.68s cubic-bezier(0.22, 1, 0.36, 1) both;
-  will-change: transform, opacity, filter;
-}
-.app.morph-enter .fkpi:nth-child(1) { animation-delay: 0.05s; }
-.app.morph-enter .fkpi:nth-child(2) { animation-delay: 0.12s; }
-.app.morph-enter .fkpi:nth-child(3) { animation-delay: 0.19s; }
-.app.morph-enter .fkpi:nth-child(4) { animation-delay: 0.26s; }
-.app.morph-enter .dashboard-main-grid > *:nth-child(1) { animation-delay: 0.32s; }
-.app.morph-enter .dashboard-main-grid > *:nth-child(2) { animation-delay: 0.40s; }
-.app.morph-enter .dashboard-bottom-grid > *:nth-child(1) { animation-delay: 0.46s; }
-.app.morph-enter .dashboard-bottom-grid > *:nth-child(2) { animation-delay: 0.54s; }
-@keyframes loginMorphOut {
-  from { opacity: 1; }
-  to { opacity: 0; }
-}
-@keyframes loginCardMorphOut {
-  from { opacity: 1; transform: translateY(0) scale(1); filter: blur(0); }
-  to { opacity: 0; transform: translateY(-28px) scale(0.95); filter: blur(6px); }
-}
-@keyframes morphUpShell {
-  from { opacity: 0; transform: translateY(34px) scale(0.985); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
-}
-@keyframes morphCardCascade {
-  from { opacity: 0; transform: translateY(24px) scale(0.98); filter: blur(6px); }
-  to { opacity: 1; transform: translateY(0) scale(1); filter: blur(0); }
-}
-@keyframes morphSideIn {
-  from { opacity: 0; transform: translateX(-18px); }
-  to { opacity: 1; transform: translateX(0); }
-}
-@keyframes morphDockUp {
+@keyframes appEnterUp {
   from { opacity: 0; transform: translateY(24px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes appLeaveDown {
+  from { opacity: 1; transform: translateY(0); }
+  to { opacity: 0; transform: translateY(16px); }
+}
+@keyframes loginCardEnterDown {
+  from { opacity: 0; transform: translateY(-20px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
@@ -844,6 +822,8 @@ html.theme-switching .sb-theme-opt.active .uiico {
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
+    transition-duration: 0ms !important;
+    animation-duration: 0ms !important;
     transition: none !important;
     animation: none !important;
   }

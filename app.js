@@ -21,12 +21,11 @@ function userDisplayName(id) { const key = String(id || ""); if (!key) return "-
 function makeId() { if (window.crypto && typeof window.crypto.randomUUID === "function") return window.crypto.randomUUID(); return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => { const r = Math.random() * 16 | 0, v = c === "x" ? r : (r & 3) | 8; return v.toString(16); }); }
 
 async function sbq(q, label) { const { data, error } = await q; if (error) throw new Error((label ? label + ": " : "") + error.message); return data || []; }
-async function loadFromApi(silent = false, minRenderDelayMs = 0) {
+async function loadFromApi(silent = false, skipRender = false) {
   if (!SUPABASE_ENABLED || !sb) { toast("Isi SUPABASE_URL dan ANON KEY dulu"); return; }
-  const startedAt = Date.now();
   apiLoading = true;
   apiError = "";
-  if (!data.tx.length && !silent) render();
+  if (!data.tx.length && !silent && !skipRender) render();
   try {
     const [clients, txv, details, pays, accounts, products, users] = await Promise.all([
       sbq(sb.from("clients").select("*").order("nama_client"), "Client"),
@@ -47,15 +46,8 @@ async function loadFromApi(silent = false, minRenderDelayMs = 0) {
       recent_transactions: data.tx.slice(0, 5),
       largest_receivables: data.clients.map((c) => ({ client_id: c.id, nama_client: c.name, pic: c.pic, sisa_piutang: data.tx.filter((t) => t.client === c.id).reduce((a, t) => a + t.balanceApi, 0) })).filter((x) => x.sisa_piutang > 0).sort((a, b) => b.sisa_piutang - a.sisa_piutang).slice(0, 5)
     };
-    const waitLeft = minRenderDelayMs - (Date.now() - startedAt);
-    if (waitLeft > 0) await new Promise((r) => setTimeout(r, waitLeft));
-    const runReveal = !!state.revealOnData;
-    state.revealOnData = false;
-    state.justLoggedIn = runReveal;
-    render();
-    state.justLoggedIn = false;
-    if (runReveal) animateKpiNumbers();
-  } catch (e) { console.error(e); apiError = e.message || "Gagal memuat data."; render(); toast("Gagal memuat data: " + apiError); }
+    if (!skipRender) render();
+  } catch (e) { console.error(e); apiError = e.message || "Gagal memuat data."; if (!skipRender) render(); toast("Gagal memuat data: " + apiError); }
   finally { apiLoading = false; }
 }
 
@@ -287,7 +279,7 @@ function animateKpiNumbers() {
   ];
   const els = document.querySelectorAll(".fiscalis-kpis .fkpi-value");
   if (!els.length) return;
-  const dur = 680, start = performance.now();
+  const dur = 950, start = performance.now();
   const step = (now) => {
     const p = Math.min(1, (now - start) / dur);
     const ease = 1 - Math.pow(1 - p, 3);
@@ -408,7 +400,7 @@ function render() {
   const emailDisplay = session.email || authUser?.email || `${session.username || "admin"}@indomedia.id`;
   const headingText = state.page === "dashboard" ? `Halo, ${esc(session.name)}` : pageTitle();
 
-  root.innerHTML = `<div class="app${state.justLoggedIn ? " morph-enter" : ""}">
+  root.innerHTML = `<div class="app${state.enterAnim ? " entering" : ""}">
     <aside class="sidebar">
       <div class="sidebar-head">
         <div class="brand"><div class="brandmark"><img src="assets/logo.webp" alt="INDOMEDIA" width="38" height="38"></div><div><strong>INDOMEDIA</strong><small>PIUTANG</small></div></div>
@@ -890,7 +882,21 @@ function usersPage() {
 function openTrx(id) { state.trxId = id; state.modal = "trx"; render(); }
 function openClient(id) { state.clientId = id; state.page = "clients"; render(); }
 function go(p) { state.page = p; state.clientId = null; state.trxId = null; state.modal = null; state.notifOpen = false; state.userMenuOpen = false; render(); }
-async function logout() { if (sb) { try { await sb.auth.signOut(); } catch (e) { console.error(e); } } authUser = null; session = null; state.page = "dashboard"; state.modal = null; render(); }
+function isReducedMotion() { return Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches); }
+async function logout() {
+  const reduced = isReducedMotion();
+  const appEl = document.querySelector(".app");
+  if (appEl && !reduced) {
+    appEl.classList.add("leaving");
+    await new Promise((r) => setTimeout(r, 180));
+  }
+  if (sb) { try { await sb.auth.signOut(); } catch (e) { console.error(e); } }
+  authUser = null; session = null; state.page = "dashboard"; state.modal = null;
+  state.loginEnterAnim = !reduced;
+  render();
+  state.loginEnterAnim = false;
+  if (!reduced) setTimeout(() => document.querySelector(".login-card")?.classList.remove("entering"), 340);
+}
 
 function togglePwVis() {
   const inp = document.getElementById("lp"), btn = document.getElementById("pwToggleBtn");
@@ -903,7 +909,7 @@ function togglePwVis() {
 function renderLogin() {
   document.getElementById("root").innerHTML = `<main class="login-page">
     <div style="position:absolute;top:16px;right:16px">${themeButtonHtml()}</div>
-    <section class="login-card" aria-label="Masuk Indomedia Piutang">
+    <section class="login-card${state.loginEnterAnim ? " entering" : ""}" aria-label="Masuk Indomedia Piutang">
       <div class="login-hero">
         <div class="brandmark"><img src="assets/logo.webp" alt="Logo Indomedia" width="52" height="52"></div>
         <div><h1>INDOMEDIA</h1><p>SISTEM PIUTANG</p></div>
@@ -934,21 +940,20 @@ async function login() {
     const { data, error } = await sb.auth.signInWithPassword({ email, password }); if (error) throw error;
     authUser = data.user; await loadAuthProfile();
     if (!session) throw new Error("Akun berhasil login, tetapi belum terhubung ke data User.");
-    const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const lpEl = document.querySelector(".login-page");
-    if (lpEl && !reduced) {
-      lpEl.classList.add("login-exit");
-      await new Promise((r) => setTimeout(r, 340));
+    await loadFromApi(true, true);
+    const reduced = isReducedMotion();
+    const cardEl = document.querySelector(".login-card");
+    if (cardEl && !reduced) {
+      cardEl.classList.add("leaving");
+      await new Promise((r) => setTimeout(r, 200));
     }
     state.page = "dashboard";
-    state.justLoggedIn = !reduced;
-    state.revealOnData = !reduced;
-    apiLoading = true;
+    state.enterAnim = !reduced;
     render();
-    state.justLoggedIn = false;
-    loadFromApi(true, 0);
+    state.enterAnim = false;
+    if (!reduced) setTimeout(() => document.querySelector(".app")?.classList.remove("entering"), 380);
   } catch (e) { console.error(e); showLoginError(e.message || "Login gagal."); }
-  finally { if (btn) { btn.disabled = false; btn.textContent = "Masuk"; } }
+  finally { if (btn) { btn.disabled = false; btn.textContent = "Masuk ke Dashboard"; } }
 }
 function showLoginError(msg) { const e = document.getElementById("loginerr"); if (e) { e.textContent = msg; e.style.display = "block"; } else toast(msg); }
 async function loadAuthProfile() {
